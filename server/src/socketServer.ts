@@ -16,6 +16,7 @@ import {
   cakeThrowPayloadSchema,
   createRoomPayloadSchema,
   djControlPayloadSchema,
+  djRtcSignalPayloadSchema,
   emoteSendPayloadSchema,
   enterRoomPayloadSchema,
   giftOpenPayloadSchema,
@@ -79,7 +80,7 @@ export function attachGameSocketServer(
       methods: ['GET', 'POST'],
       credentials: false,
     },
-    maxHttpBufferSize: 16 * 1024,
+    maxHttpBufferSize: 48 * 1024,
     pingTimeout: 10_000,
     pingInterval: 5_000,
   });
@@ -349,8 +350,26 @@ export function attachGameSocketServer(
           parsed.data.eventId,
           parsed.data.trackId,
           parsed.data.lightingMode,
+          parsed.data.customTrackTitle,
+          parsed.data.customTrackDurationMs,
         ),
       );
+    });
+
+    socket.on('dj:rtc_signal', (rawPayload) => {
+      // Pure WebRTC P2P signaling relay — server never buffers or stores any audio bytes.
+      const parsed = djRtcSignalPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+      const route = roomManager.resolveRtcTargetSocket(
+        socket.id,
+        parsed.data.targetPlayerId,
+        parsed.data.trackId,
+      );
+      if (!route) return;
+      io.to(route.targetSocketId).emit('dj:rtc_signal', {
+        ...parsed.data,
+        fromPlayerId: route.fromPlayerId,
+      });
     });
 
     socket.on('tv:control', (rawPayload, callback) => {

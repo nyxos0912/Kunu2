@@ -143,6 +143,9 @@ export class GameController {
     this.audio.setAudioErrorListener((error) => {
       this.callbacks.onAudioErrorChange(error);
     });
+    this.audio.setRtcSignalSender((payload) => {
+      this.network.sendDjRtcSignal(payload);
+    });
 
     this.inputManager.setActionCallbacks({
       onFirstGesture: () => this.audio.unlock(),
@@ -171,6 +174,9 @@ export class GameController {
           this.latestSnapshot = { ...this.latestSnapshot, dj: state };
           this.callbacks.onSnapshot(this.latestSnapshot);
         }
+      },
+      onDjRtcSignal: (payload) => {
+        this.audio.handleDjRtcSignal(payload);
       },
       onTvState: (state) => {
         if (this.latestSnapshot) {
@@ -902,6 +908,40 @@ export class GameController {
     if (!res.ok) this.callbacks.onEventNotice(res.error.message);
   }
 
+  async playLocalDjFile(file: File): Promise<void> {
+    if (!this.inRoom) return;
+    this.audio.unlock();
+    try {
+      const loaded = await this.audio.loadLocalDjFile(file);
+      const res = await this.network.controlDj(
+        'set_custom_track',
+        undefined,
+        undefined,
+        loaded.title,
+        loaded.durationMs,
+      );
+      if (!res.ok) {
+        this.audio.clearLocalDjFile();
+        this.callbacks.onEventNotice(res.error.message);
+        return;
+      }
+      this.callbacks.onBannerToast({
+        title: `Now streaming: ${loaded.title}`,
+        subtitle: 'Playing directly from your device (not stored on server)',
+        tone: 'fun',
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Could not load that audio file on your device.';
+      this.callbacks.onEventNotice(message);
+    }
+  }
+
+  async clearLocalDjFile(): Promise<void> {
+    this.audio.clearLocalDjFile();
+    await this.controlDj('clear_custom_track');
+  }
+
   async setLightingMode(mode: LightingMode): Promise<void> {
     await this.controlDj('set_lighting', undefined, mode);
   }
@@ -1237,6 +1277,7 @@ export class GameController {
     this.entityManager.clear();
     this.entityManager.setLocalPlayerId(data.playerId);
     this.entityManager.applySnapshot(data.snapshot);
+    this.audio.setLocalPlayerId(data.playerId);
     this.audio.syncDjState(data.snapshot.dj);
     this.shouldSnapCamera = true;
     this.inputManager.reset();
@@ -1253,6 +1294,8 @@ export class GameController {
     this.inRoom = false;
     this.localPlayerId = null;
     this.localRole = null;
+    this.audio.setLocalPlayerId(null);
+    this.audio.clearLocalDjFile();
     this.latestSnapshot = null;
     this.roomPaused = false;
     this.pausedReason = null;

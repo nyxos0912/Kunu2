@@ -817,6 +817,10 @@ export class RoomManager {
       inputState.queue.length = 0;
     }
 
+    if (room.dj.clearCustomTrackIfHost(player.id, now)) {
+      this.options.onDjState?.(room.code, room.dj.getState());
+    }
+
     room.dirty = true;
 
     this.options.onEvent?.(room.code, {
@@ -926,6 +930,9 @@ export class RoomManager {
       player.seatId = null;
       player.isSitting = false;
     }
+    if (room.dj.clearCustomTrackIfHost(binding.playerId, this.now())) {
+      this.options.onDjState?.(room.code, room.dj.getState());
+    }
     room.cake.releaseSliceHeldBy(binding.playerId);
     room.interaction.clearPlayer(binding.playerId);
     room.players.delete(binding.playerId);
@@ -981,12 +988,31 @@ export class RoomManager {
 
   // === v0.2 / v0.3 / v1.0 GAMEPLAY ACTIONS ===
 
+  resolveRtcTargetSocket(
+    fromSocketId: string,
+    targetPlayerId: string,
+    trackId: string,
+  ): { fromPlayerId: string; targetSocketId: string } | null {
+    const binding = this.socketToPlayer.get(fromSocketId);
+    if (!binding) return null;
+    const room = this.rooms.get(binding.roomCode);
+    if (!room) return null;
+    const activeTrack = room.dj.getState().customTrack;
+    if (!activeTrack || activeTrack.id !== trackId) return null;
+    if (!room.players.has(targetPlayerId)) return null;
+    const targetSocketId = this.playerToSocket.get(targetPlayerId);
+    if (!targetSocketId || targetSocketId === fromSocketId) return null;
+    return { fromPlayerId: binding.playerId, targetSocketId };
+  }
+
   controlDj(
     socketId: string,
     action: DjAction,
     eventId?: string,
     trackId?: string,
     lightingMode?: LightingMode,
+    customTrackTitle?: string,
+    customTrackDurationMs?: number,
   ): RoomActionResult<DjState> {
     const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
     if (!ctx.ok) return ctx;
@@ -1003,7 +1029,16 @@ export class RoomManager {
     const cdErr = room.interaction.checkCooldown(player.id, 'dj', COOLDOWN_DJ_MS, now);
     if (cdErr) return { ok: false, error: cdErr };
 
-    const result = room.dj.applyAction(action, player.name, now, trackId, lightingMode);
+    const result = room.dj.applyAction(
+      action,
+      player.name,
+      now,
+      trackId,
+      lightingMode,
+      player.id,
+      customTrackTitle,
+      customTrackDurationMs,
+    );
     if (!result.ok) {
       return result;
     }

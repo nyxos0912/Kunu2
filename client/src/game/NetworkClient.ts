@@ -16,6 +16,7 @@ import {
   type CandleTargetId,
   type ClientToServerEvents,
   type DjAction,
+  type DjRtcSignalPayload,
   type DjState,
   type DrinkSpilledEvent,
   type EmoteBroadcastEvent,
@@ -67,6 +68,7 @@ export interface NetworkClientListeners {
   onSessionExpired?: (error: RoomErrorData) => void;
   onRttUpdate?: (rttMs: number, serverOffsetMs: number) => void;
   onDjState?: (state: DjState) => void;
+  onDjRtcSignal?: (payload: DjRtcSignalPayload & { fromPlayerId: string }) => void;
   onTvState?: (state: TvState) => void;
   onAmbianceState?: (state: AmbianceState) => void;
   onBalloonPopped?: (event: BalloonPoppedEvent) => void;
@@ -197,6 +199,7 @@ export class NetworkClient {
     this.socket.on('game:event', (event) => this.listeners.onGameEvent?.(event));
     this.socket.on('room:error', (error) => this.listeners.onRoomError?.(error));
     this.socket.on('dj:state', (state) => this.listeners.onDjState?.(state));
+    this.socket.on('dj:rtc_signal', (payload) => this.listeners.onDjRtcSignal?.(payload));
     this.socket.on('tv:state', (state) => this.listeners.onTvState?.(state));
     this.socket.on('ambiance:state', (state) => this.listeners.onAmbianceState?.(state));
     this.socket.on('balloon:popped', (event) => this.listeners.onBalloonPopped?.(event));
@@ -335,10 +338,28 @@ export class NetworkClient {
     action: DjAction,
     trackId?: string,
     lightingMode?: LightingMode,
+    customTrackTitle?: string,
+    customTrackDurationMs?: number,
   ): Promise<RoomActionResult<DjState>> {
     return this.emitAction((socket, cb) =>
-      socket.emit('dj:control', { action, trackId, lightingMode, eventId: makeEventId('dj') }, cb),
+      socket.emit(
+        'dj:control',
+        {
+          action,
+          trackId,
+          lightingMode,
+          customTrackTitle,
+          customTrackDurationMs,
+          eventId: makeEventId('dj'),
+        },
+        cb,
+      ),
     );
+  }
+
+  sendDjRtcSignal(payload: DjRtcSignalPayload): void {
+    if (!this.socket || !this.socket.connected || !this.activeSession) return;
+    this.socket.emit('dj:rtc_signal', payload);
   }
 
   controlTv(action: TvAction, imageId?: string): Promise<RoomActionResult<TvState>> {

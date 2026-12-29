@@ -157,10 +157,29 @@ const mediaIdSchema = z
 
 export const lightingModeSchema = z.enum(['normal', 'party', 'natural']);
 
+export const djCustomTrackMetaSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().min(1).max(80),
+  hostPlayerId: z.string().min(1).max(64),
+  hostPlayerName: z.string().min(1).max(64),
+  durationMs: z.number().finite().min(0).max(4 * 60 * 60 * 1000),
+});
+
 export const djControlPayloadSchema = z.object({
-  action: z.enum(['play', 'pause', 'next', 'prev', 'select', 'set_lighting']),
+  action: z.enum([
+    'play',
+    'pause',
+    'next',
+    'prev',
+    'select',
+    'set_lighting',
+    'set_custom_track',
+    'clear_custom_track',
+  ]),
   trackId: mediaIdSchema.optional(),
   lightingMode: lightingModeSchema.optional(),
+  customTrackTitle: z.string().trim().min(1).max(80).optional(),
+  customTrackDurationMs: z.number().finite().min(0).max(4 * 60 * 60 * 1000).optional(),
   eventId: idempotencyEventIdSchema,
 });
 
@@ -169,10 +188,25 @@ export const djStateSchema = z.object({
   trackId: z.string().max(96).nullable(),
   isPlaying: z.boolean(),
   lightingMode: lightingModeSchema.default('normal'),
+  customTrack: djCustomTrackMetaSchema.nullable().optional(),
   startedAtServerTime: z.number().finite().nullable(),
   pausedPositionMs: z.number().finite().min(0),
   revision: z.number().int().min(0),
   updatedBy: z.string().max(64).nullable(),
+});
+
+export const djRtcSignalPayloadSchema = z.object({
+  targetPlayerId: z.string().min(1).max(64),
+  trackId: z.string().min(1).max(64),
+  kind: z.enum(['request', 'offer', 'answer', 'ice']),
+  sdp: z.string().max(32_000).optional(),
+  candidate: z
+    .object({
+      candidate: z.string().max(4096),
+      sdpMid: z.string().max(64).nullable().optional(),
+      sdpMLineIndex: z.number().int().min(0).max(16).nullable().optional(),
+    })
+    .optional(),
 });
 
 export const tvControlPayloadSchema = z.object({

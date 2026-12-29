@@ -1076,6 +1076,7 @@ export function App() {
         <DjModal
           djState={snapshot.dj}
           nearDj={eligibility.nearDj}
+          localPlayerId={session.playerId}
           audioSettings={audioSettings}
           djProximityPercent={controllerRef.current?.getDjProximityPercent() ?? 100}
           autoplayBlocked={autoplayBlocked}
@@ -1088,6 +1089,8 @@ export function App() {
             }
           }
           onControl={handleDjControl}
+          onUploadLocalTrack={(file) => void controllerRef.current?.playLocalDjFile(file)}
+          onClearLocalTrack={() => void controllerRef.current?.clearLocalDjFile()}
           onUpdateAudioSettings={handleUpdateAudioSettings}
           onUnlockAudio={() => controllerRef.current?.unlockAudio()}
           onClose={() => setActiveModal('none')}

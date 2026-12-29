@@ -1,4 +1,11 @@
-import { DJ_TRACKS, SLAP_SOUND_URL, type DjState, type DjTrackInfo } from '@shared/index.ts';
+import {
+  DJ_TRACKS,
+  SLAP_SOUND_URL,
+  type DjRtcSignalPayload,
+  type DjState,
+  type DjTrackInfo,
+} from '@shared/index.ts';
+import { LocalDjStreamer, type LocalFileLoaded } from './LocalDjStreamer.ts';
 
 export type SfxKind =
   | 'pop'
@@ -59,6 +66,32 @@ export class AudioEngine {
   private spatialGain = 1;
   private onAutoplayBlockedChange?: (blocked: boolean) => void;
   private onAudioErrorChange?: (error: string | null) => void;
+  private readonly localStreamer = new LocalDjStreamer();
+
+  setLocalPlayerId(playerId: string | null): void {
+    this.localStreamer.setLocalPlayerId(playerId);
+  }
+
+  setRtcSignalSender(sendSignal: (payload: DjRtcSignalPayload) => void): void {
+    this.localStreamer.setCallbacks({
+      sendSignal,
+      onAutoplayBlocked: (blocked) => this.setAutoplayBlocked(blocked),
+      onError: (msg) => this.setAudioError(msg),
+    });
+  }
+
+  handleDjRtcSignal(payload: DjRtcSignalPayload & { fromPlayerId: string }): void {
+    this.localStreamer.handleRtcSignal(payload);
+  }
+
+  async loadLocalDjFile(file: File): Promise<LocalFileLoaded> {
+    this.stopAllMusic();
+    return this.localStreamer.loadLocalFile(file);
+  }
+
+  clearLocalDjFile(): void {
+    this.localStreamer.clearAll();
+  }
 
   setAutoplayListener(listener: (blocked: boolean) => void): void {
     this.onAutoplayBlockedChange = listener;
@@ -143,6 +176,7 @@ export class AudioEngine {
       this.slapAudioEl.volume = Math.max(0, Math.min(1, effectiveSfx));
       this.slapAudioEl.muted = this.settings.muted;
     }
+    this.localStreamer.setVolume(effectiveMusic, this.settings.muted);
   }
 
   private ensureSlapAudioElement(): HTMLAudioElement | null {
@@ -234,6 +268,7 @@ export class AudioEngine {
    */
   unlock(): void {
     this.ensureSlapAudioElement();
+    this.localStreamer.tryResumeOnUnlock();
     const ctx = this.ensureContext();
     if (ctx && ctx.state === 'suspended') {
       void ctx
@@ -276,11 +311,17 @@ export class AudioEngine {
 
   getPlaybackProgress(): { elapsedMs: number; durationMs: number; ratio: number } {
     const state = this.activeDjState;
-    const track = this.getActiveTrack();
-    if (!state || !track) {
+    if (!state) {
       return { elapsedMs: 0, durationMs: 1, ratio: 0 };
     }
     const elapsedRaw = this.deriveElapsedMs(state);
+    if (state.customTrack) {
+      return this.localStreamer.getProgress(elapsedRaw);
+    }
+    const track = this.getActiveTrack();
+    if (!track) {
+      return { elapsedMs: 0, durationMs: 1, ratio: 0 };
+    }
     if (track.source === 'audio' && this.audioEl && Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0) {
       const durationMs = this.audioEl.duration * 1000;
       const elapsedMs = (this.audioEl.currentTime || 0) * 1000;
@@ -319,14 +360,26 @@ export class AudioEngine {
     this.stopAllMusic();
     this.setAudioError(null);
 
-    if (!state || !state.isPlaying) {
+    if (!state) {
+      this.localStreamer.syncCustomTrack(null, false, 0);
+      this.setAutoplayBlocked(false);
+      return;
+    }
+
+    const elapsedMs = this.deriveElapsedMs(state);
+    if (state.customTrack) {
+      this.localStreamer.syncCustomTrack(state.customTrack, state.isPlaying, elapsedMs);
+      return;
+    }
+    this.localStreamer.syncCustomTrack(null, false, 0);
+
+    if (!state.isPlaying) {
       this.setAutoplayBlocked(false);
       return;
     }
 
     const track = this.getActiveTrack();
     if (!track) return;
-    const elapsedMs = this.deriveElapsedMs(state);
 
     if (track.source === 'audio' && track.url) {
       const el = this.ensureAudioElement(track.url);

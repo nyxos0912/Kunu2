@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,12 +10,15 @@ import {
   Pause,
   Play,
   Power,
+  Radio,
   Shuffle,
   SkipBack,
   SkipForward,
   Sparkles,
   Sun,
+  Trash2,
   Tv,
+  Upload,
   Volume2,
   VolumeX,
   X,
@@ -46,12 +49,15 @@ function formatElapsed(ms: number): string {
 interface DjModalProps {
   djState: DjState;
   nearDj: boolean;
+  localPlayerId?: string | null;
   audioSettings: AudioSettings;
   djProximityPercent?: number;
   autoplayBlocked: boolean;
   audioError?: string | null;
   getPlaybackProgress?: () => { elapsedMs: number; durationMs: number; ratio: number };
   onControl: (action: DjAction, trackId?: string, lightingMode?: LightingMode) => void;
+  onUploadLocalTrack?: (file: File) => void;
+  onClearLocalTrack?: () => void;
   onUpdateAudioSettings: (partial: Partial<AudioSettings>) => void;
   onUnlockAudio: () => void;
   onClose: () => void;
@@ -62,21 +68,32 @@ const VISUALIZER_BAR_HEIGHTS = [38, 72, 54, 92, 64, 86, 48, 78, 58, 96];
 export function DjModal({
   djState,
   nearDj,
+  localPlayerId = null,
   audioSettings,
   djProximityPercent = 100,
   autoplayBlocked,
   audioError = null,
   getPlaybackProgress,
   onControl,
+  onUploadLocalTrack,
+  onClearLocalTrack,
   onUpdateAudioSettings,
   onUnlockAudio,
   onClose,
 }: DjModalProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [progress, setProgress] = useState<{ elapsedMs: number; durationMs: number; ratio: number }>({
     elapsedMs: djState.pausedPositionMs,
     durationMs: 16_000,
     ratio: 0,
   });
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onUploadLocalTrack) return;
+    onUploadLocalTrack(file);
+  };
 
   useEffect(() => {
     const compute = () => {
@@ -102,6 +119,8 @@ export function DjModal({
     (djState.trackId ? DJ_TRACKS.find((t) => t.id === djState.trackId) : undefined) ??
     DJ_TRACKS[djState.trackIndex] ??
     DJ_TRACKS[0];
+  const customTrack = djState.customTrack ?? null;
+  const isCustomHost = Boolean(customTrack && localPlayerId && customTrack.hostPlayerId === localPlayerId);
 
   return (
     <div
@@ -129,11 +148,19 @@ export function DjModal({
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-sm font-bold text-[#ffe3a1]">DJ Booth</h2>
                 <span className="rounded bg-[#3b261a] px-1.5 py-0.5 font-mono text-[10px] text-[#e0c7a8] tabular-nums">
-                  {currentTrack ? `${currentTrack.index + 1}/${DJ_TRACKS.length}` : '0/0'}
+                  {customTrack
+                    ? 'LIVE'
+                    : currentTrack
+                      ? `${currentTrack.index + 1}/${DJ_TRACKS.length}`
+                      : '0/0'}
                 </span>
               </div>
-              <p key={currentTrack?.id} className="truncate text-xs text-[#e8d5c2] transition-opacity">
-                {currentTrack ? currentTrack.title : 'No tracks available'}
+              <p key={customTrack?.id ?? currentTrack?.id} className="truncate text-xs text-[#e8d5c2] transition-opacity">
+                {customTrack
+                  ? customTrack.title
+                  : currentTrack
+                    ? currentTrack.title
+                    : 'No tracks available'}
               </p>
             </div>
           </div>
@@ -253,6 +280,59 @@ export function DjModal({
           </button>
         </div>
 
+        {/* Play directly from your device (zero server storage — live WebRTC P2P) */}
+        <div className="mb-3 rounded-lg border border-[#4ea89b]/50 bg-[#142322] p-2.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="audio/*"
+            data-testid="input-dj-local-file"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#b8fff2]">
+                <Radio
+                  className={`h-3.5 w-3.5 shrink-0 ${customTrack && djState.isPlaying ? 'animate-pulse text-[#5ef0d6]' : 'text-[#7fd4c7]'}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">Play From Your Device</span>
+              </div>
+              <p className="mt-0.5 text-[10px] leading-snug text-[#94bdb6]">
+                {customTrack
+                  ? isCustomHost
+                    ? `Streaming "${customTrack.title}" live from your device.`
+                    : `Live from ${customTrack.hostPlayerName}'s device — not stored online.`
+                  : 'Stream any audio file live from your device. Never stored on the server.'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {customTrack && nearDj && onClearLocalTrack && (
+                <button
+                  type="button"
+                  data-testid="btn-dj-clear-local"
+                  onClick={onClearLocalTrack}
+                  title="Stop device track"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#c86a62]/80 bg-[#47201d] text-[#ffd4cf] hover:bg-[#5c2925]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!nearDj || !onUploadLocalTrack}
+                data-testid="btn-dj-upload-local"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#4ea89b]/90 bg-[#1e5c54] px-2.5 text-[11px] font-semibold text-[#eafffb] transition-colors hover:bg-[#27786e] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{customTrack && isCustomHost ? 'Change' : 'Upload Song'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Room Lighting Switch: Normal / Party Mode / Natural Only */}
         <div className="mb-3 rounded-lg border border-[#4a3225] bg-[#1a110d] p-2.5">
           <div className="mb-2 flex items-center justify-between">
@@ -321,7 +401,7 @@ export function DjModal({
         {/* Scrollable track list with direct track selection */}
         <ul className="mb-3 max-h-40 space-y-1.5 overflow-y-auto pr-0.5" aria-label="Party playlist">
           {DJ_TRACKS.map((track) => {
-            const selected = currentTrack?.id === track.id;
+            const selected = !customTrack && currentTrack?.id === track.id;
             return (
               <li key={track.id}>
                 <button

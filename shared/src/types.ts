@@ -118,7 +118,27 @@ export interface PlayerSnapshot {
 
 export type LightingMode = 'normal' | 'party' | 'natural';
 
-export type DjAction = 'play' | 'pause' | 'next' | 'prev' | 'select' | 'set_lighting';
+export type DjAction =
+  | 'play'
+  | 'pause'
+  | 'next'
+  | 'prev'
+  | 'select'
+  | 'set_lighting'
+  | 'set_custom_track'
+  | 'clear_custom_track';
+
+/**
+ * Ephemeral metadata for a song played directly from a player's device via WebRTC P2P.
+ * The server never stores or buffers any audio file bytes.
+ */
+export interface DjCustomTrackMeta {
+  id: string;
+  title: string;
+  hostPlayerId: string;
+  hostPlayerName: string;
+  durationMs: number;
+}
 
 export interface DjState {
   trackIndex: number;
@@ -126,6 +146,8 @@ export interface DjState {
   isPlaying: boolean;
   /** Current room lighting mode: warm room lights, party mode (disco + natural), or natural only. */
   lightingMode: LightingMode;
+  /** Ephemeral active track streamed directly from a player's device (null for built-in tracks). */
+  customTrack?: DjCustomTrackMeta | null;
   /** Server ms timestamp when the current playback segment started/resumed. */
   startedAtServerTime: number | null;
   /** Track elapsed position (ms) when paused or at the moment startedAtServerTime began. */
@@ -139,7 +161,21 @@ export interface DjControlPayload {
   action: DjAction;
   trackId?: string;
   lightingMode?: LightingMode;
+  customTrackTitle?: string;
+  customTrackDurationMs?: number;
   eventId?: string;
+}
+
+export interface DjRtcSignalPayload {
+  targetPlayerId: string;
+  trackId: string;
+  kind: 'request' | 'offer' | 'answer' | 'ice';
+  sdp?: string;
+  candidate?: {
+    candidate: string;
+    sdpMid?: string | null;
+    sdpMLineIndex?: number | null;
+  };
 }
 
 // === SHARED TV SYSTEM ===
@@ -806,6 +842,7 @@ export interface ServerToClientEvents {
   'room:error': (error: RoomErrorData) => void;
   'server:pong': (payload: { clientSentAt: number; serverTime: number }) => void;
   'dj:state': (state: DjState) => void;
+  'dj:rtc_signal': (payload: DjRtcSignalPayload & { fromPlayerId: string }) => void;
   'tv:state': (state: TvState) => void;
   'ambiance:state': (state: AmbianceState) => void;
   'balloon:popped': (event: BalloonPoppedEvent) => void;
@@ -860,6 +897,7 @@ export interface ClientToServerEvents {
     payload: DjControlPayload,
     callback?: (result: RoomActionResult<DjState>) => void,
   ) => void;
+  'dj:rtc_signal': (payload: DjRtcSignalPayload) => void;
   'tv:control': (
     payload: TvControlPayload,
     callback?: (result: RoomActionResult<TvState>) => void,
