@@ -1099,10 +1099,10 @@ export class GameController {
     }
   }
 
-  async controlStaff(action: StaffAction): Promise<void> {
+  async controlStaff(action: StaffAction, npcId?: string): Promise<void> {
     if (!this.inRoom || this.roomPaused) return;
     this.audio.unlock();
-    const res = await this.network.controlStaff(action);
+    const res = await this.network.controlStaff(action, npcId);
     if (!res.ok) {
       this.callbacks.onEventNotice(res.error.message);
       return;
@@ -1164,6 +1164,86 @@ export class GameController {
           );
           this.renderer.spawnImpactText(pos.x, pos.y - 46, 'Delicious!', '#ffe6a3');
         }
+        break;
+      case 'give_dancer_snack':
+      case 'give_dancer_drink':
+        this.audio.playSfx('gift_open');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 26,
+            ['#ff6b9d', '#ffb3d1', '#ffe082', '#ffffff'],
+            18,
+            120,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 48, 'Mwah! 😘', '#ff9ec4');
+        }
+        this.callbacks.onBannerToast({
+          title: `${res.data.dancerName ?? 'She'} is blowing you kisses! 😘`,
+          subtitle: 'Close Dance & Kiss Back unlocked!',
+          tone: 'fun',
+        });
+        break;
+      case 'dancer_dance':
+        await this.sendEmote('dance_disco');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 24,
+            ['#7de0cf', '#ffe082', '#ff9bb3', '#ffffff'],
+            14,
+            95,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 46, '♪ Dance!', '#7de0cf');
+        }
+        this.callbacks.onBannerToast({
+          title: `Dancing with ${res.data.dancerName ?? 'her'}! ♪`,
+          subtitle: 'Give her a snack or drink to unlock Close Dance!',
+          tone: 'fun',
+        });
+        break;
+      case 'dancer_join':
+        this.audio.playSfx('feed');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 26,
+            ['#ff85b3', '#ffb3d1', '#ffd6a5', '#fff0f6'],
+            20,
+            95,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 50, '💕 Hold Close', '#ffb3d1');
+        }
+        this.callbacks.onBannerToast({
+          title: `Close dancing with ${res.data.dancerName ?? 'her'}! 💕`,
+          subtitle: 'Holding each other close to the music...',
+          tone: 'fun',
+        });
+        break;
+      case 'dancer_kiss':
+        this.audio.playSfx('feed');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 28,
+            ['#ff4d88', '#ff99c2', '#ffd6e7', '#ffe082'],
+            22,
+            125,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 50, '💋 💕', '#ff85b3');
+        }
+        this.callbacks.onBannerToast({
+          title: `Sweet kiss with ${res.data.dancerName ?? 'her'}! 💋`,
+          subtitle: 'Mwah!',
+          tone: 'fun',
+        });
+        break;
+      case 'dancer_dismiss':
+        triggerHaptic('pop');
         break;
     }
   }
@@ -1646,6 +1726,26 @@ export class GameController {
           );
         } else if (event.action === 'eat_dinner') {
           this.callbacks.onEventNotice(`${event.playerName} finished a delicious dinner!`);
+        } else if (event.action === 'give_dancer_snack') {
+          this.callbacks.onEventNotice(
+            `${event.playerName} gave a snack to ${event.detail ?? 'a dancer'} — she blew kisses!`,
+          );
+        } else if (event.action === 'give_dancer_drink') {
+          this.callbacks.onEventNotice(
+            `${event.playerName} shared a drink with ${event.detail ?? 'a dancer'} — she blew kisses!`,
+          );
+        } else if (event.action === 'dancer_dance') {
+          this.callbacks.onEventNotice(
+            `${event.playerName} danced with ${event.detail ?? 'a dancer'}! ♪`,
+          );
+        } else if (event.action === 'dancer_join') {
+          this.callbacks.onEventNotice(
+            `${event.playerName} started a close dance with ${event.detail ?? 'a dancer'}! 💕`,
+          );
+        } else if (event.action === 'dancer_kiss') {
+          this.callbacks.onEventNotice(
+            `${event.playerName} shared a playful kiss with ${event.detail ?? 'a dancer'}! 💋`,
+          );
         }
         break;
     }

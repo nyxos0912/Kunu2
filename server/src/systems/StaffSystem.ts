@@ -23,6 +23,9 @@ interface InternalNpc extends StaffNpcState {
   patrolIndex: number;
   pauseUntil: number;
   nextGreetingAt: number;
+  kissingPlayerId?: string | null;
+  kissingUntil?: number | null;
+  coupleDancing?: boolean;
 }
 
 type DiningTaskPhase =
@@ -200,6 +203,108 @@ export class StaffSystem {
         pauseUntil: 0,
         nextGreetingAt: 0,
       },
+      {
+        id: 'npc_dancer_1',
+        role: 'dancer',
+        name: 'Bella',
+        position: { x: 185, y: 262 },
+        facing: 'down',
+        animationState: 'idle',
+        carryingKind: 'none',
+        speechText: null,
+        speechExpiresAt: null,
+        waypoints: [],
+        patrolPoints: [
+          { x: 185, y: 262 },
+          { x: 264, y: 274 },
+          { x: 432, y: 318 },
+          { x: 438, y: 408 },
+          { x: 648, y: 392 },
+          { x: 446, y: 416 },
+          { x: 432, y: 540 },
+          { x: 416, y: 372 },
+          { x: 256, y: 288 },
+        ],
+        patrolIndex: 0,
+        pauseUntil: now + 3_200,
+        nextGreetingAt: now + 10_000,
+      },
+      {
+        id: 'npc_dancer_2',
+        role: 'dancer',
+        name: 'Kiara',
+        position: { x: 800, y: 572 },
+        facing: 'down',
+        animationState: 'idle',
+        carryingKind: 'none',
+        speechText: null,
+        speechExpiresAt: null,
+        waypoints: [],
+        patrolPoints: [
+          { x: 800, y: 572 },
+          { x: 980, y: 588 },
+          { x: 1180, y: 590 },
+          { x: 1190, y: 420 },
+          { x: 1160, y: 300 },
+          { x: 1140, y: 545 },
+          { x: 1080, y: 745 },
+          { x: 860, y: 748 },
+          { x: 660, y: 690 },
+        ],
+        patrolIndex: 0,
+        pauseUntil: now + 4_500,
+        nextGreetingAt: now + 15_000,
+      },
+      {
+        id: 'npc_dancer_3',
+        role: 'dancer',
+        name: 'Elena',
+        position: { x: 1218, y: 392 },
+        facing: 'left',
+        animationState: 'idle',
+        carryingKind: 'none',
+        speechText: null,
+        speechExpiresAt: null,
+        waypoints: [],
+        patrolPoints: [
+          { x: 1218, y: 392 },
+          { x: 1264, y: 520 },
+          { x: 1200, y: 642 },
+          { x: 1020, y: 632 },
+          { x: 960, y: 410 },
+          { x: 1140, y: 382 },
+          { x: 1290, y: 270 },
+          { x: 1160, y: 230 },
+        ],
+        patrolIndex: 0,
+        pauseUntil: now + 2_400,
+        nextGreetingAt: now + 21_000,
+      },
+      {
+        id: 'npc_dancer_4',
+        role: 'dancer',
+        name: 'Rhea',
+        position: { x: 740, y: 388 },
+        facing: 'down',
+        animationState: 'idle',
+        carryingKind: 'none',
+        speechText: null,
+        speechExpiresAt: null,
+        waypoints: [],
+        patrolPoints: [
+          { x: 740, y: 388 },
+          { x: 560, y: 400 },
+          { x: 446, y: 528 },
+          { x: 452, y: 682 },
+          { x: 642, y: 742 },
+          { x: 786, y: 640 },
+          { x: 940, y: 590 },
+          { x: 1040, y: 402 },
+        ],
+        patrolIndex: 0,
+        pauseUntil: now + 5_000,
+        nextGreetingAt: now + 27_000,
+      },
     ];
   }
 
@@ -207,6 +312,118 @@ export class StaffSystem {
     const npc = this.npcs.find((n) => n.role === role);
     if (!npc) return undefined;
     return this.toPublicNpc(npc);
+  }
+
+  findNearestDancer(pos: Vec2, maxRange: number): StaffNpcState | null {
+    let best: InternalNpc | null = null;
+    let bestDist = maxRange;
+    for (const npc of this.npcs) {
+      if (npc.role !== 'dancer') continue;
+      const dist = distanceBetween(pos, npc.position);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = npc;
+      }
+    }
+    return best ? this.toPublicNpc(best) : null;
+  }
+
+  getDancerById(npcId: string): StaffNpcState | null {
+    const npc = this.npcs.find((n) => n.role === 'dancer' && n.id === npcId);
+    return npc ? this.toPublicNpc(npc) : null;
+  }
+
+  charmDancer(
+    dancerId: string,
+    player: Player,
+    giftKind: 'snack' | 'drink',
+    now: number,
+  ): { ok: boolean; dancerName?: string } {
+    const npc = this.npcs.find((n) => n.role === 'dancer' && n.id === dancerId);
+    if (!npc) return { ok: false };
+    npc.waypoints = [];
+    npc.animationState = 'idle';
+    npc.facing = faceToward(npc.position, player.position, npc.facing);
+    npc.kissingPlayerId = player.id;
+    npc.kissingUntil = now + 15_000;
+    npc.coupleDancing = false;
+    npc.pauseUntil = now + 15_500;
+    npc.speechText =
+      giftKind === 'snack'
+        ? `Yum, thank you ${player.name}! 😘`
+        : `Cheers cutie! Mwah! 💋`;
+    npc.speechExpiresAt = now + 4_200;
+    return { ok: true, dancerName: npc.name };
+  }
+
+  normalDanceWithDancer(
+    dancerId: string,
+    player: Player,
+    now: number,
+  ): { ok: boolean; dancerName?: string } {
+    const npc = this.npcs.find((n) => n.role === 'dancer' && n.id === dancerId);
+    if (!npc) return { ok: false };
+    npc.waypoints = [];
+    npc.animationState = 'idle';
+    npc.facing = faceToward(npc.position, player.position, npc.facing);
+    npc.pauseUntil = Math.max(npc.pauseUntil, now + 9_000);
+    npc.speechText = "Let's dance! ♪";
+    npc.speechExpiresAt = now + 3_000;
+    return { ok: true, dancerName: npc.name };
+  }
+
+  kissBackDancer(
+    dancerId: string,
+    player: Player,
+    now: number,
+  ): { ok: boolean; dancerName?: string } {
+    const npc = this.npcs.find((n) => n.role === 'dancer' && n.id === dancerId);
+    if (!npc) return { ok: false };
+    npc.waypoints = [];
+    npc.animationState = 'idle';
+    npc.facing = faceToward(npc.position, player.position, npc.facing);
+    npc.kissingPlayerId = player.id;
+    npc.kissingUntil = now + 10_000;
+    npc.coupleDancing = npc.coupleDancing && npc.kissingPlayerId === player.id;
+    npc.pauseUntil = now + 10_500;
+    npc.speechText = 'Mwah! 💕😘';
+    npc.speechExpiresAt = now + 3_400;
+    return { ok: true, dancerName: npc.name };
+  }
+
+  joinDancer(
+    dancerId: string,
+    player: Player,
+    now: number,
+  ): { ok: boolean; dancerName?: string } {
+    const npc = this.npcs.find((n) => n.role === 'dancer' && n.id === dancerId);
+    if (!npc) return { ok: false };
+    npc.waypoints = [];
+    npc.animationState = 'idle';
+    // Step right up close into a warm romantic slow-dance embrace beside the player
+    const sideOffset = npc.position.x >= player.position.x ? 15 : -15;
+    npc.position.x = player.position.x + sideOffset;
+    npc.position.y = player.position.y + 1;
+    npc.facing = sideOffset > 0 ? 'left' : 'right';
+    npc.kissingPlayerId = player.id;
+    npc.kissingUntil = now + 18_000;
+    npc.coupleDancing = true;
+    npc.pauseUntil = now + 18_500;
+    npc.speechText = 'Hold me close... 💕';
+    npc.speechExpiresAt = now + 4_200;
+    return { ok: true, dancerName: npc.name };
+  }
+
+  dismissDancer(dancerId: string, playerId: string, now: number): boolean {
+    const npc = this.npcs.find((n) => n.role === 'dancer' && n.id === dancerId);
+    if (!npc || npc.kissingPlayerId !== playerId) return false;
+    npc.kissingPlayerId = null;
+    npc.kissingUntil = null;
+    npc.coupleDancing = false;
+    npc.pauseUntil = now + 800;
+    npc.speechText = 'That was lovely! ✨';
+    npc.speechExpiresAt = now + 2_200;
+    return true;
   }
 
   getSnapshot(now: number): StaffStateSnapshot {
@@ -266,6 +483,15 @@ export class StaffSystem {
     for (const key of Array.from(this.declinedSeats)) {
       if (key.startsWith(`${playerId}:`)) {
         this.declinedSeats.delete(key);
+      }
+    }
+    // Also release any dancer currently blowing kisses at this player
+    for (const npc of this.npcs) {
+      if (npc.kissingPlayerId === playerId) {
+        npc.kissingPlayerId = null;
+        npc.kissingUntil = null;
+        npc.coupleDancing = false;
+        changed = true;
       }
     }
 
@@ -426,6 +652,91 @@ export class StaffSystem {
             : 'Hot snacks ready!';
         npc.speechExpiresAt = now + 3_000;
         npc.nextGreetingAt = now + 24_000;
+        changed = true;
+      }
+    }
+
+    // 4 roaming party dancer girls dancing across every zone to entertain guests
+    const dancerLines = [
+      'Dance with me! ♪',
+      'Party time! ✨',
+      'Feel the groove! 💕',
+      'Best birthday ever!',
+      'Let’s vibe! 🎶',
+      'Show your moves! ✨',
+    ];
+    for (const npc of this.npcs) {
+      if (npc.role !== 'dancer' || npc.patrolPoints.length === 0) continue;
+
+      // Stay paused blowing kisses or gently holding the player in a close slow dance
+      if (npc.kissingPlayerId) {
+        const target = players.get(npc.kissingPlayerId);
+        const expired = !npc.kissingUntil || now >= npc.kissingUntil;
+        const maxHoldDist = npc.coupleDancing ? 88 : 195;
+        const tooFar =
+          !target ||
+          target.connectionStatus !== 'connected' ||
+          distanceBetween(npc.position, target.position) > maxHoldDist;
+        if (expired || tooFar) {
+          npc.kissingPlayerId = null;
+          npc.kissingUntil = null;
+          npc.coupleDancing = false;
+          npc.pauseUntil = now + 900;
+          changed = true;
+        } else if (npc.coupleDancing) {
+          npc.animationState = 'idle';
+          const sideOffset = npc.position.x >= target.position.x ? 15 : -15;
+          const desiredX = target.position.x + sideOffset;
+          const desiredY = target.position.y + 1;
+          if (Math.hypot(npc.position.x - desiredX, npc.position.y - desiredY) > 1.5) {
+            npc.position.x += (desiredX - npc.position.x) * Math.min(1, dt * 8);
+            npc.position.y += (desiredY - npc.position.y) * Math.min(1, dt * 8);
+            changed = true;
+          }
+          const nextFacing: FacingDirection = sideOffset > 0 ? 'left' : 'right';
+          if (npc.facing !== nextFacing) {
+            npc.facing = nextFacing;
+            changed = true;
+          }
+          continue;
+        } else {
+          npc.animationState = 'idle';
+          const nextFacing = faceToward(npc.position, target.position, npc.facing);
+          if (npc.facing !== nextFacing) {
+            npc.facing = nextFacing;
+            changed = true;
+          }
+          continue;
+        }
+      }
+
+      if (npc.waypoints.length === 0) {
+        if (now >= npc.pauseUntil) {
+          npc.patrolIndex = (npc.patrolIndex + 1) % npc.patrolPoints.length;
+          const nextPt = npc.patrolPoints[npc.patrolIndex];
+          npc.waypoints = [{ ...nextPt }];
+        } else if (npc.animationState !== 'idle') {
+          npc.animationState = 'idle';
+          npc.facing = 'down';
+          changed = true;
+        }
+      }
+
+      if (npc.waypoints.length > 0) {
+        const moved = this.stepNpcAlongWaypoints(npc, dt, STAFF_WALK_SPEED * 0.72);
+        if (moved.moved) changed = true;
+        if (moved.arrived) {
+          npc.animationState = 'idle';
+          npc.facing = 'down';
+          npc.pauseUntil = now + (djPlaying ? 4_600 : 3_600) + ((npc.id.charCodeAt(npc.id.length - 1) % 4) * 650);
+          changed = true;
+        }
+      }
+
+      if (now >= npc.nextGreetingAt && !npc.speechText) {
+        npc.speechText = dancerLines[Math.floor((now / 1000) + npc.patrolIndex) % dancerLines.length];
+        npc.speechExpiresAt = now + 2_800;
+        npc.nextGreetingAt = now + 22_000 + ((npc.id.charCodeAt(npc.id.length - 1) % 4) * 3_500);
         changed = true;
       }
     }
@@ -661,6 +972,9 @@ export class StaffSystem {
       speechExpiresAt: showSpeech ? npc.speechExpiresAt : null,
       targetSeatId: npc.targetSeatId ?? null,
       targetPlayerId: npc.targetPlayerId ?? null,
+      kissingPlayerId: npc.kissingUntil && npc.kissingUntil > now ? (npc.kissingPlayerId ?? null) : null,
+      kissingUntil: npc.kissingUntil && npc.kissingUntil > now ? npc.kissingUntil : null,
+      coupleDancing: Boolean(npc.coupleDancing && npc.kissingUntil && npc.kissingUntil > now),
     };
   }
 }

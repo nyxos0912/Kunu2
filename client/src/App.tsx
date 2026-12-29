@@ -5,6 +5,7 @@ import {
   Crown,
   Droplets,
   Flame,
+  Heart,
   Minimize2,
   Moon,
   Music,
@@ -426,6 +427,30 @@ export function App() {
     void controllerRef.current?.controlStaff('eat_dinner');
   }, []);
 
+  const handleGiveSnackToDancer = useCallback((npcId: string) => {
+    void controllerRef.current?.controlStaff('give_dancer_snack', npcId);
+  }, []);
+
+  const handleGiveDrinkToDancer = useCallback((npcId: string) => {
+    void controllerRef.current?.controlStaff('give_dancer_drink', npcId);
+  }, []);
+
+  const handleDanceDancer = useCallback((npcId: string) => {
+    void controllerRef.current?.controlStaff('dancer_dance', npcId);
+  }, []);
+
+  const handleJoinDancer = useCallback((npcId: string) => {
+    void controllerRef.current?.controlStaff('dancer_join', npcId);
+  }, []);
+
+  const handleKissDancer = useCallback((npcId: string) => {
+    void controllerRef.current?.controlStaff('dancer_kiss', npcId);
+  }, []);
+
+  const handleDismissDancer = useCallback((npcId: string) => {
+    void controllerRef.current?.controlStaff('dancer_dismiss', npcId);
+  }, []);
+
   const handleSendEmote = useCallback((emote: PartyEmote, groupId?: string) => {
     void controllerRef.current?.sendEmote(emote, groupId);
   }, []);
@@ -691,6 +716,56 @@ export function App() {
               </div>
             )}
 
+          {/* Compact bottom bar when a dancer blows you kisses (keeps the scene clear!) */}
+          {isInGame && activeModal === 'none' && eligibility.kissingDancer && (
+            <div
+              role="dialog"
+              aria-label="Dancer kiss prompt"
+              data-testid="dancer-kiss-prompt"
+              className={`rpg-panel pointer-events-auto absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border-2 border-[#ff85b3] bg-[#361529]/95 px-3 py-1.5 shadow-[0_6px_22px_rgba(255,70,145,0.38)] backdrop-blur-sm ${
+                showTouchControls
+                  ? 'bottom-[70px] landscape:bottom-[62px]'
+                  : 'bottom-16'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#fff0f6]">
+                <Heart className="h-3.5 w-3.5 fill-current text-[#ff85b3]" aria-hidden="true" />
+                <span>
+                  {eligibility.kissingDancer.coupleDancing
+                    ? `${eligibility.kissingDancer.name} · Close Dance 💕`
+                    : `${eligibility.kissingDancer.name} 😘`}
+                </span>
+              </span>
+              <button
+                type="button"
+                data-testid="btn-dancer-join"
+                onClick={() => handleJoinDancer(eligibility.kissingDancer!.id)}
+                className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border border-[#7de0cf] bg-[#1f6b64] px-3 text-[11px] font-bold text-[#e8fffb] shadow transition-transform hover:scale-105 active:scale-95"
+              >
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                <span>{eligibility.kissingDancer.coupleDancing ? 'Hold Close' : 'Close Dance'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="btn-dancer-kiss"
+                onClick={() => handleKissDancer(eligibility.kissingDancer!.id)}
+                className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border border-[#ffb3d1] bg-[#c9386b] px-3 text-[11px] font-bold text-white shadow transition-transform hover:scale-105 active:scale-95"
+              >
+                <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
+                <span>Kiss Back</span>
+              </button>
+              <button
+                type="button"
+                data-testid="btn-dancer-dismiss"
+                onClick={() => handleDismissDancer(eligibility.kissingDancer!.id)}
+                aria-label="Stop couple dance"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#a86a88]/70 bg-[#4a1e38] text-[#f5d5e6] transition-colors hover:border-white"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {isInGame &&
             !showTouchControls &&
             activeModal === 'none' &&
@@ -713,6 +788,7 @@ export function App() {
               eligibility.canGetSnackFromStaff ||
               eligibility.hasSnack ||
               eligibility.canEatDinner ||
+              eligibility.nearDancer ||
               eligibility.nearWindowIndex !== null ||
               eligibility.nearFireplace ||
               eligibility.nearCandleTarget !== null) && (
@@ -928,6 +1004,47 @@ export function App() {
                   </button>
                 )}
 
+                {eligibility.canGiveSnackToDancer && eligibility.nearDancer && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-give-dancer-snack"
+                    onClick={() => handleGiveSnackToDancer(eligibility.nearDancer!.id)}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#f5c878] bg-[#7a3f7d]/95 px-3.5 text-xs font-bold text-[#fff2ff] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
+                    <span>Give Snack to {eligibility.nearDancer.name}</span>
+                  </button>
+                )}
+
+                {eligibility.canGiveDrinkToDancer && eligibility.nearDancer && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-give-dancer-drink"
+                    onClick={() => handleGiveDrinkToDancer(eligibility.nearDancer!.id)}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#ffe082] bg-[#7a4214]/95 px-3.5 text-xs font-bold text-[#fff4d6] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <Wine className="h-4 w-4" aria-hidden="true" />
+                    <span>Give Drink to {eligibility.nearDancer.name}</span>
+                  </button>
+                )}
+
+                {eligibility.nearDancer &&
+                  !(
+                    eligibility.kissingDancer &&
+                    eligibility.kissingDancer.id === eligibility.nearDancer.id &&
+                    eligibility.kissingDancer.coupleDancing
+                  ) && (
+                    <button
+                      type="button"
+                      data-testid="desktop-btn-dance-dancer"
+                      onClick={() => handleDanceDancer(eligibility.nearDancer!.id)}
+                      className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#7de0cf] bg-[#1f6b64]/95 px-3.5 text-xs font-bold text-[#e8fffb] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                    >
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <span>Dance with {eligibility.nearDancer.name}</span>
+                    </button>
+                  )}
+
                 {eligibility.nearToilet && (
                   <button
                     type="button"
@@ -1140,6 +1257,11 @@ export function App() {
               onRequestSnackFromStaff={handleRequestSnackFromStaff}
               onEatSnack={handleEatSnack}
               onEatDinner={handleEatDinner}
+              onGiveSnackToDancer={handleGiveSnackToDancer}
+              onGiveDrinkToDancer={handleGiveDrinkToDancer}
+              onDanceDancer={handleDanceDancer}
+              onJoinDancer={handleJoinDancer}
+              onKissDancer={handleKissDancer}
               activeDance={activeDance}
               joinableDance={joinableDance}
             />

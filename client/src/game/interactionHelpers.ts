@@ -31,6 +31,7 @@ import {
   type PlayerSnapshot,
   type RoomSeat,
   type RoomSnapshot,
+  type StaffNpcState,
 } from '@shared/index.ts';
 import type { WorldPromptOverlay } from './Renderer.ts';
 
@@ -67,6 +68,10 @@ export interface InteractionEligibility {
   canGetSnackFromStaff: boolean;
   dinnerOrder: DinnerOrderState | null;
   canEatDinner: boolean;
+  nearDancer: StaffNpcState | null;
+  canGiveSnackToDancer: boolean;
+  canGiveDrinkToDancer: boolean;
+  kissingDancer: StaffNpcState | null;
   isSmoking: boolean;
   heldThrowKind: CakeProjectileKind;
   nearestBalloon: BalloonPublic | null;
@@ -128,6 +133,10 @@ export function computeInteractionEligibility(
     canGetSnackFromStaff: false,
     dinnerOrder: null,
     canEatDinner: false,
+    nearDancer: null,
+    canGiveSnackToDancer: false,
+    canGiveDrinkToDancer: false,
+    kissingDancer: null,
     isSmoking: false,
     heldThrowKind: 'cake_ball',
     nearestBalloon: null,
@@ -241,6 +250,27 @@ export function computeInteractionEligibility(
   const dinnerOrder =
     snapshot.staff?.dinnerOrders.find((o) => o.playerId === local.id) ?? null;
   const canEatDinner = Boolean(dinnerOrder && dinnerOrder.status === 'served' && isSitting);
+  let nearDancer: StaffNpcState | null = null;
+  let nearestDancerDist = 134;
+  let kissingDancer: StaffNpcState | null = null;
+  const nowTs = Date.now();
+  for (const npc of snapshot.staff?.npcs ?? []) {
+    if (npc.role !== 'dancer') continue;
+    const dist = Math.hypot(pos.x - npc.position.x, pos.y - npc.position.y);
+    if (dist <= nearestDancerDist) {
+      nearestDancerDist = dist;
+      nearDancer = npc;
+    }
+    if (
+      npc.kissingPlayerId === local.id &&
+      (!npc.kissingUntil || npc.kissingUntil > nowTs) &&
+      dist <= 195
+    ) {
+      kissingDancer = npc;
+    }
+  }
+  const canGiveSnackToDancer = Boolean(nearDancer && playerHasSnack);
+  const canGiveDrinkToDancer = Boolean(nearDancer && playerHasDrinkBottle);
   const isSmoking = local.statusEffects.some((e) => e.effectType === EFFECT_SMOKING);
   const heldThrowKind: CakeProjectileKind = playerHasFreshCake
     ? 'whole_cake'
@@ -308,6 +338,10 @@ export function computeInteractionEligibility(
     canGetSnackFromStaff,
     dinnerOrder,
     canEatDinner,
+    nearDancer,
+    canGiveSnackToDancer,
+    canGiveDrinkToDancer,
+    kissingDancer,
     isSmoking,
     heldThrowKind,
     nearestBalloon,

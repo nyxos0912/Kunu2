@@ -74,6 +74,11 @@ interface MobileControlsProps {
   onRequestSnackFromStaff?: () => void;
   onEatSnack?: () => void;
   onEatDinner?: () => void;
+  onGiveSnackToDancer?: (npcId: string) => void;
+  onGiveDrinkToDancer?: (npcId: string) => void;
+  onDanceDancer?: (npcId: string) => void;
+  onJoinDancer?: (npcId: string) => void;
+  onKissDancer?: (npcId: string) => void;
   activeDance?: PartyEmote | null;
   joinableDance?: JoinableDanceInvite | null;
 }
@@ -423,6 +428,9 @@ export function MobileControls({
   onRequestSnackFromStaff,
   onEatSnack,
   onEatDinner,
+  onGiveSnackToDancer,
+  onGiveDrinkToDancer,
+  onDanceDancer,
   activeDance,
   joinableDance,
 }: MobileControlsProps) {
@@ -849,6 +857,45 @@ export function MobileControls({
               onTrigger={onEatDinner}
             />
           )}
+
+          {eligibility.canGiveSnackToDancer && eligibility.nearDancer && onGiveSnackToDancer && (
+            <PointerActionButton
+              testId="btn-action-give-dancer-snack"
+              label="GIVE SNACK"
+              accent="gift"
+              disabled={disabled}
+              icon={<UtensilsCrossed className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={() => onGiveSnackToDancer(eligibility.nearDancer!.id)}
+            />
+          )}
+
+          {eligibility.canGiveDrinkToDancer && eligibility.nearDancer && onGiveDrinkToDancer && (
+            <PointerActionButton
+              testId="btn-action-give-dancer-drink"
+              label="GIVE DRINK"
+              accent="gold"
+              disabled={disabled}
+              icon={<Wine className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={() => onGiveDrinkToDancer(eligibility.nearDancer!.id)}
+            />
+          )}
+
+          {eligibility.nearDancer &&
+            onDanceDancer &&
+            !(
+              eligibility.kissingDancer &&
+              eligibility.kissingDancer.id === eligibility.nearDancer.id &&
+              eligibility.kissingDancer.coupleDancing
+            ) && (
+              <PointerActionButton
+                testId="btn-action-dance-dancer"
+                label="DANCE"
+                accent="dj"
+                disabled={disabled}
+                icon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
+                onTrigger={() => onDanceDancer(eligibility.nearDancer!.id)}
+              />
+            )}
 
           {eligibility.nearToilet && onUseToilet && (
             <PointerActionButton

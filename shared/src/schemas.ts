@@ -434,7 +434,13 @@ export const toiletUsePayloadSchema = z.object({
   eventId: idempotencyEventIdSchema,
 });
 
-export const staffRoleSchema = z.enum(['dj', 'drinks_waitress', 'snacks_waitress', 'dining_waitress']);
+export const staffRoleSchema = z.enum([
+  'dj',
+  'drinks_waitress',
+  'snacks_waitress',
+  'dining_waitress',
+  'dancer',
+]);
 export const staffCarryKindSchema = z.enum(['none', 'drinks_tray', 'snacks_tray', 'dinner_tray']);
 export const dinnerOrderStatusSchema = z.enum(['asking', 'fetching', 'served', 'eating', 'finished']);
 export const staffActionSchema = z.enum([
@@ -444,10 +450,17 @@ export const staffActionSchema = z.enum([
   'dinner_accept',
   'dinner_decline',
   'eat_dinner',
+  'give_dancer_snack',
+  'give_dancer_drink',
+  'dancer_dance',
+  'dancer_join',
+  'dancer_kiss',
+  'dancer_dismiss',
 ]);
 
 export const staffControlPayloadSchema = z.object({
   action: staffActionSchema,
+  npcId: z.string().min(1).max(64).optional(),
   eventId: idempotencyEventIdSchema,
 });
 
@@ -464,6 +477,9 @@ export const staffNpcStateSchema = z.object({
   speechExpiresAt: z.number().finite().nullable().optional(),
   targetSeatId: z.string().max(64).nullable().optional(),
   targetPlayerId: z.string().max(64).nullable().optional(),
+  kissingPlayerId: z.string().max(64).nullable().optional(),
+  kissingUntil: z.number().finite().nullable().optional(),
+  coupleDancing: z.boolean().optional(),
 });
 
 export const dinnerOrderStateSchema = z.object({

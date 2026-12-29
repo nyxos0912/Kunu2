@@ -490,9 +490,9 @@ export class NetworkClient {
     );
   }
 
-  controlStaff(action: StaffAction): Promise<RoomActionResult<StaffActionResult>> {
+  controlStaff(action: StaffAction, npcId?: string): Promise<RoomActionResult<StaffActionResult>> {
     return this.emitAction((socket, cb) =>
-      socket.emit('staff:control', { action, eventId: makeEventId('stf') }, cb),
+      socket.emit('staff:control', { action, npcId, eventId: makeEventId('stf') }, cb),
     );
   }
 

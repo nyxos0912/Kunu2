@@ -568,7 +568,7 @@ export interface ToiletFlushedEvent {
 
 // === STAFF NPCs (DJ, WAITRESSES, SNACKS & DINING SERVICE) ===
 
-export type StaffRole = 'dj' | 'drinks_waitress' | 'snacks_waitress' | 'dining_waitress';
+export type StaffRole = 'dj' | 'drinks_waitress' | 'snacks_waitress' | 'dining_waitress' | 'dancer';
 
 export type StaffCarryKind = 'none' | 'drinks_tray' | 'snacks_tray' | 'dinner_tray';
 
@@ -585,6 +585,9 @@ export interface StaffNpcState {
   speechExpiresAt?: number | null;
   targetSeatId?: string | null;
   targetPlayerId?: string | null;
+  kissingPlayerId?: string | null;
+  kissingUntil?: number | null;
+  coupleDancing?: boolean;
 }
 
 export type DinnerOrderStatus = 'asking' | 'fetching' | 'served' | 'eating' | 'finished';
@@ -609,10 +612,17 @@ export type StaffAction =
   | 'eat_snack'
   | 'dinner_accept'
   | 'dinner_decline'
-  | 'eat_dinner';
+  | 'eat_dinner'
+  | 'give_dancer_snack'
+  | 'give_dancer_drink'
+  | 'dancer_dance'
+  | 'dancer_join'
+  | 'dancer_kiss'
+  | 'dancer_dismiss';
 
 export interface StaffControlPayload {
   action: StaffAction;
+  npcId?: string;
   eventId?: string;
 }
 
@@ -621,6 +631,8 @@ export interface StaffActionResult {
   snackKind?: string;
   snackLabel?: string;
   bottleColor?: string;
+  dancerId?: string;
+  dancerName?: string;
   message?: string;
 }
 

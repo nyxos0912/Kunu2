@@ -626,7 +626,10 @@ export function attachGameSocketServer(
         });
         return;
       }
-      safeAck(callback, roomManager.controlStaff(socket.id, parsed.data.action, parsed.data.eventId));
+      safeAck(
+        callback,
+        roomManager.controlStaff(socket.id, parsed.data.action, parsed.data.eventId, parsed.data.npcId),
+      );
     });
 
     socket.on('client:ping', (rawPayload) => {

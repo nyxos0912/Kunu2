@@ -1993,6 +1993,7 @@ export class RoomManager {
     socketId: string,
     action: StaffAction,
     eventId?: string,
+    npcId?: string,
   ): RoomActionResult<StaffActionResult> {
     const ctx = this.resolveActiveActor(socketId);
     if (!ctx.ok) return ctx;
@@ -2214,6 +2215,238 @@ export class RoomManager {
       });
       this.pushImmediateSnapshot(room, now);
       return { ok: true, data: { action, message: 'Delicious dinner!' } };
+    }
+
+    if (action === 'give_dancer_snack') {
+      const targetDancer =
+        (npcId ? room.staff.getDancerById(npcId) : null) ??
+        room.staff.findNearestDancer(player.position, 134);
+      if (!targetDancer || !isWithinRange(player.position, targetDancer.position, 134)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Walk closer to one of the dancing girls first!' },
+        };
+      }
+      if (!hasSnack(player.inventory)) {
+        return { ok: false, error: { code: 'INVALID_STATE', message: 'Pick up a snack first!' } };
+      }
+      const idx = player.inventory.items.findIndex((item) => item.itemType === ITEM_TYPE_SNACK);
+      const removed = idx >= 0 ? player.inventory.items.splice(idx, 1)[0] : null;
+      const snackLabel = removed?.label ?? 'a snack';
+      room.staff.charmDancer(targetDancer.id, player, 'snack', now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: `${targetDancer.name} (${snackLabel})`,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return {
+        ok: true,
+        data: {
+          action,
+          dancerId: targetDancer.id,
+          dancerName: targetDancer.name,
+          snackLabel,
+          message: `${targetDancer.name} loved the ${snackLabel} and started blowing kisses!`,
+        },
+      };
+    }
+
+    if (action === 'give_dancer_drink') {
+      const targetDancer =
+        (npcId ? room.staff.getDancerById(npcId) : null) ??
+        room.staff.findNearestDancer(player.position, 134);
+      if (!targetDancer || !isWithinRange(player.position, targetDancer.position, 134)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Walk closer to one of the dancing girls first!' },
+        };
+      }
+      if (!hasDrinkBottle(player.inventory)) {
+        return { ok: false, error: { code: 'INVALID_STATE', message: 'Grab a drink first!' } };
+      }
+      player.inventory.items = player.inventory.items.filter(
+        (item) => item.itemType !== ITEM_TYPE_DRINK_BOTTLE,
+      );
+      room.staff.syncPlayerDrink(player);
+      room.staff.charmDancer(targetDancer.id, player, 'drink', now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: targetDancer.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return {
+        ok: true,
+        data: {
+          action,
+          dancerId: targetDancer.id,
+          dancerName: targetDancer.name,
+          message: `${targetDancer.name} loved the drink and started blowing kisses!`,
+        },
+      };
+    }
+
+    if (action === 'dancer_dance') {
+      const targetDancer =
+        (npcId ? room.staff.getDancerById(npcId) : null) ??
+        room.staff.findNearestDancer(player.position, 150);
+      if (!targetDancer || !isWithinRange(player.position, targetDancer.position, 150)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Move closer to dance with her!' },
+        };
+      }
+      room.staff.normalDanceWithDancer(targetDancer.id, player, now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: targetDancer.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return {
+        ok: true,
+        data: {
+          action,
+          dancerId: targetDancer.id,
+          dancerName: targetDancer.name,
+          message: `Dancing with ${targetDancer.name}!`,
+        },
+      };
+    }
+
+    if (action === 'dancer_join') {
+      const targetDancer =
+        (npcId ? room.staff.getDancerById(npcId) : null) ??
+        room.staff.findNearestDancer(player.position, 150);
+      if (!targetDancer || !isWithinRange(player.position, targetDancer.position, 150)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Move closer to join her dance!' },
+        };
+      }
+      const isCharmed =
+        targetDancer.kissingPlayerId === player.id &&
+        Boolean(targetDancer.kissingUntil && targetDancer.kissingUntil > now);
+      if (!isCharmed) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_STATE',
+            message: 'Give her a snack or drink first to unlock Close Dance!',
+          },
+        };
+      }
+      room.staff.joinDancer(targetDancer.id, player, now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: targetDancer.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return {
+        ok: true,
+        data: {
+          action,
+          dancerId: targetDancer.id,
+          dancerName: targetDancer.name,
+          message: `Close dancing with ${targetDancer.name}!`,
+        },
+      };
+    }
+
+    if (action === 'dancer_kiss') {
+      const targetDancer =
+        (npcId ? room.staff.getDancerById(npcId) : null) ??
+        room.staff.findNearestDancer(player.position, 150);
+      if (!targetDancer || !isWithinRange(player.position, targetDancer.position, 150)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Move closer to kiss her!' },
+        };
+      }
+      const isCharmed =
+        targetDancer.kissingPlayerId === player.id &&
+        Boolean(targetDancer.kissingUntil && targetDancer.kissingUntil > now);
+      if (!isCharmed) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_STATE',
+            message: 'Give her a snack or drink first!',
+          },
+        };
+      }
+      room.staff.kissBackDancer(targetDancer.id, player, now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: targetDancer.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return {
+        ok: true,
+        data: {
+          action,
+          dancerId: targetDancer.id,
+          dancerName: targetDancer.name,
+          message: `Mwah! ${targetDancer.name} kissed you right back!`,
+        },
+      };
+    }
+
+    if (action === 'dancer_dismiss') {
+      const targetDancer =
+        (npcId ? room.staff.getDancerById(npcId) : null) ??
+        room.staff.findNearestDancer(player.position, 220);
+      if (targetDancer) {
+        room.staff.dismissDancer(targetDancer.id, player.id, now);
+      }
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action } };
     }
 
     return { ok: false, error: { code: 'INVALID_PAYLOAD', message: 'Unknown staff action.' } };
