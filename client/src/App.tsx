@@ -17,6 +17,7 @@ import {
   Square,
   Sun,
   Target,
+  UtensilsCrossed,
   Wind,
   Wine,
   X,
@@ -401,6 +402,30 @@ export function App() {
     void controllerRef.current?.useToilet();
   }, []);
 
+  const handleRequestDrinkFromStaff = useCallback(() => {
+    void controllerRef.current?.controlStaff('request_drink');
+  }, []);
+
+  const handleRequestSnackFromStaff = useCallback(() => {
+    void controllerRef.current?.controlStaff('request_snack');
+  }, []);
+
+  const handleEatSnack = useCallback(() => {
+    void controllerRef.current?.controlStaff('eat_snack');
+  }, []);
+
+  const handleAcceptDinner = useCallback(() => {
+    void controllerRef.current?.controlStaff('dinner_accept');
+  }, []);
+
+  const handleDeclineDinner = useCallback(() => {
+    void controllerRef.current?.controlStaff('dinner_decline');
+  }, []);
+
+  const handleEatDinner = useCallback(() => {
+    void controllerRef.current?.controlStaff('eat_dinner');
+  }, []);
+
   const handleSendEmote = useCallback((emote: PartyEmote, groupId?: string) => {
     void controllerRef.current?.sendEmote(emote, groupId);
   }, []);
@@ -608,6 +633,64 @@ export function App() {
             </div>
           )}
 
+          {/* Non-blocking dining table prompt when Aisha asks "Sir, wanna eat?" */}
+          {isInGame &&
+            activeModal === 'none' &&
+            eligibility.isSitting &&
+            eligibility.dinnerOrder?.status === 'asking' && (
+              <div
+                role="dialog"
+                aria-label="Aisha dinner offer"
+                data-testid="dinner-offer-prompt"
+                className="rpg-panel pointer-events-auto absolute top-20 left-1/2 z-30 w-[min(90vw,320px)] -translate-x-1/2 rounded-xl border-2 border-[#f2c14e] bg-[#2c1a2e]/96 px-4 py-3 text-center shadow-[0_10px_28px_rgba(0,0,0,0.5)] backdrop-blur-sm"
+              >
+                <div className="flex items-center justify-center gap-1.5 font-display text-[11px] font-bold tracking-wide text-[#ffe082] uppercase">
+                  <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Aisha · Dining</span>
+                </div>
+                <div className="mt-1 text-sm font-semibold text-[#fff5e8]">
+                  &ldquo;Sir, wanna eat?&rdquo;
+                </div>
+                {eligibility.hasDrinkBottle && (
+                  <div className="mt-0.5 text-[11px] text-[#f3d9ff]">
+                    Your bar drink will be served right beside your dinner!
+                  </div>
+                )}
+                <div className="mt-2.5 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="btn-dinner-accept"
+                    onClick={handleAcceptDinner}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border-2 border-[#ffe082] bg-[#b87b1a] px-4 text-xs font-bold text-[#fff8e6] shadow transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <span>Yes, please!</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-dinner-decline"
+                    onClick={handleDeclineDinner}
+                    className="inline-flex h-9 items-center rounded-lg border border-[#a990b8]/70 bg-[#3a253d] px-3.5 text-xs font-semibold text-[#e6d5ee] transition-colors hover:border-white"
+                  >
+                    <span>No thanks</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {isInGame &&
+            activeModal === 'none' &&
+            eligibility.isSitting &&
+            eligibility.dinnerOrder?.status === 'fetching' && (
+              <div
+                role="status"
+                data-testid="dinner-fetching-badge"
+                className="rpg-panel pointer-events-none absolute top-20 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#f5c878]/85 bg-[#2c1a2e]/92 px-3.5 py-1.5 text-[11px] font-semibold text-[#fff0d4] shadow-lg backdrop-blur-sm"
+              >
+                <UtensilsCrossed className="h-3.5 w-3.5 text-[#ffd166]" aria-hidden="true" />
+                <span>Bringing your dinner from the Waitress Corner...</span>
+              </div>
+            )}
+
           {isInGame &&
             !showTouchControls &&
             activeModal === 'none' &&
@@ -626,6 +709,10 @@ export function App() {
               eligibility.nearMiniBar ||
               eligibility.nearToilet ||
               eligibility.hasDrinkBottle ||
+              eligibility.canGetDrinkFromStaff ||
+              eligibility.canGetSnackFromStaff ||
+              eligibility.hasSnack ||
+              eligibility.canEatDinner ||
               eligibility.nearWindowIndex !== null ||
               eligibility.nearFireplace ||
               eligibility.nearCandleTarget !== null) && (
@@ -790,6 +877,54 @@ export function App() {
                   >
                     <Droplets className="h-4 w-4" aria-hidden="true" />
                     <span>Spill</span>
+                  </button>
+                )}
+
+                {eligibility.canGetDrinkFromStaff && !eligibility.nearMiniBar && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-staff-drink"
+                    onClick={handleRequestDrinkFromStaff}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#f2a65a] bg-[#5c2536]/95 px-3.5 text-xs font-bold text-[#fff0d4] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <Wine className="h-4 w-4" aria-hidden="true" />
+                    <span>Order Drink</span>
+                  </button>
+                )}
+
+                {eligibility.canGetSnackFromStaff && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-staff-snack"
+                    onClick={handleRequestSnackFromStaff}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#ffd166] bg-[#1f5242]/95 px-3.5 text-xs font-bold text-[#fff6dc] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
+                    <span>Get Snack</span>
+                  </button>
+                )}
+
+                {eligibility.hasSnack && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-eat-snack"
+                    onClick={handleEatSnack}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#ff9bb3] bg-[#6e243e]/95 px-3.5 text-xs font-bold text-[#fff0f4] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
+                    <span>Eat {eligibility.heldSnackLabel ?? 'Snack'}</span>
+                  </button>
+                )}
+
+                {eligibility.canEatDinner && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-eat-dinner"
+                    onClick={handleEatDinner}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#ffe082] bg-[#7a4b14]/95 px-3.5 text-xs font-bold text-[#fff6d6] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
+                    <span>Eat Dinner</span>
                   </button>
                 )}
 
@@ -1001,6 +1136,10 @@ export function App() {
               onTakeSmoke={handleTakeSmoke}
               onSpillDrink={handleSpillDrink}
               onUseToilet={handleUseToilet}
+              onRequestDrinkFromStaff={handleRequestDrinkFromStaff}
+              onRequestSnackFromStaff={handleRequestSnackFromStaff}
+              onEatSnack={handleEatSnack}
+              onEatDinner={handleEatDinner}
               activeDance={activeDance}
               joinableDance={joinableDance}
             />

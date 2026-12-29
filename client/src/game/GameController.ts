@@ -23,6 +23,7 @@ import {
   type RoomErrorData,
   type RoomSnapshot,
   type SessionJoinedData,
+  type StaffAction,
   type TvAction,
 } from '@shared/index.ts';
 import {
@@ -181,6 +182,12 @@ export class GameController {
       onTvState: (state) => {
         if (this.latestSnapshot) {
           this.latestSnapshot = { ...this.latestSnapshot, tv: state };
+          this.callbacks.onSnapshot(this.latestSnapshot);
+        }
+      },
+      onStaffState: (state) => {
+        if (this.latestSnapshot) {
+          this.latestSnapshot = { ...this.latestSnapshot, staff: state };
           this.callbacks.onSnapshot(this.latestSnapshot);
         }
       },
@@ -1092,6 +1099,75 @@ export class GameController {
     }
   }
 
+  async controlStaff(action: StaffAction): Promise<void> {
+    if (!this.inRoom || this.roomPaused) return;
+    this.audio.unlock();
+    const res = await this.network.controlStaff(action);
+    if (!res.ok) {
+      this.callbacks.onEventNotice(res.error.message);
+      return;
+    }
+    const pos = this.entityManager.getLocalPosition();
+    switch (action) {
+      case 'request_drink':
+        this.audio.playSfx('drink');
+        triggerHaptic('pop');
+        break;
+      case 'request_snack':
+        this.audio.playSfx('slice');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnImpactText(
+            pos.x,
+            pos.y - 42,
+            res.data.snackLabel ? `+${res.data.snackLabel}` : '+Snack!',
+            '#ffe082',
+          );
+        }
+        break;
+      case 'eat_snack':
+        this.audio.playSfx('eat');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 24,
+            ['#f5c16c', '#ffe6a3', '#ff9bb3', '#ffffff'],
+            14,
+            100,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 46, 'Yum!', '#ffe6a3');
+        }
+        break;
+      case 'dinner_accept':
+        this.audio.playSfx('pop');
+        triggerHaptic('pop');
+        this.callbacks.onBannerToast({
+          title: 'Dinner Ordered!',
+          subtitle: 'Aisha is bringing it from the Waitress Corner.',
+          tone: 'gold',
+        });
+        break;
+      case 'dinner_decline':
+        triggerHaptic('pop');
+        break;
+      case 'eat_dinner':
+        this.audio.playSfx('eat');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 24,
+            ['#ffe082', '#ff9bb3', '#a6e3a1', '#fff5d6'],
+            18,
+            115,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 46, 'Delicious!', '#ffe6a3');
+        }
+        break;
+    }
+  }
+
   getDjPlaybackProgress(): { elapsedMs: number; durationMs: number; ratio: number } {
     return this.audio.getPlaybackProgress();
   }
@@ -1262,6 +1338,14 @@ export class GameController {
       await this.toggleWindow(elig.nearWindowIndex);
     } else if (elig.nearCandleTarget === 'banquet') {
       await this.toggleCandles('banquet');
+    } else if (elig.canEatDinner) {
+      await this.controlStaff('eat_dinner');
+    } else if (elig.hasSnack) {
+      await this.controlStaff('eat_snack');
+    } else if (elig.canGetSnackFromStaff && elig.nearSnacksWaitress) {
+      await this.controlStaff('request_snack');
+    } else if (elig.canGetDrinkFromStaff && elig.nearDrinksWaitress) {
+      await this.controlStaff('request_drink');
     } else if (elig.isSitting || elig.nearSeat) {
       await this.toggleSeat(elig.nearSeat?.id);
     }
@@ -1547,6 +1631,23 @@ export class GameController {
           `${event.playerName} flushed the toilet and is tagged as ${event.tagLabel} for 50s!`,
         );
         break;
+      case 'staff:updated':
+        if (event.action === 'request_drink') {
+          this.callbacks.onEventNotice(`Mia served a fresh drink to ${event.playerName}!`);
+        } else if (event.action === 'request_snack') {
+          this.callbacks.onEventNotice(
+            `Zoya served ${event.detail ?? 'a snack'} to ${event.playerName}!`,
+          );
+        } else if (event.action === 'eat_snack') {
+          this.callbacks.onEventNotice(`${event.playerName} enjoyed ${event.detail ?? 'a snack'}!`);
+        } else if (event.action === 'dinner_accept') {
+          this.callbacks.onEventNotice(
+            `Aisha is preparing dinner for ${event.playerName} at the Waitress Corner.`,
+          );
+        } else if (event.action === 'eat_dinner') {
+          this.callbacks.onEventNotice(`${event.playerName} finished a delicious dinner!`);
+        }
+        break;
     }
   }
 
@@ -1661,6 +1762,7 @@ export class GameController {
           projectiles: this.latestSnapshot?.projectiles ?? [],
           floorSplats: this.latestSnapshot?.floorSplats ?? [],
           drinkSpills: this.latestSnapshot?.drinkSpills ?? [],
+          staff: this.latestSnapshot?.staff ?? null,
           highlightedBalloonId: elig?.nearestBalloon?.id ?? null,
           emotes: this.emotes,
           prompt: elig?.desktopPrompt ?? null,

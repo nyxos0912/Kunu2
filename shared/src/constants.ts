@@ -157,6 +157,23 @@ export const DRINK_BOTTLE_COLORS = [
   '#c48ad1', // Grape punch
 ] as const;
 
+export const INTERACTION_RANGE_WAITRESS = 114;
+export const INTERACTION_RANGE_WAITRESS_CORNER = 138;
+export const COOLDOWN_STAFF_ACTION_MS = 280;
+export const EATING_SNACK_DURATION_MS = 2_200;
+export const EATING_DINNER_DURATION_MS = 2_800;
+export const STAFF_WALK_SPEED = 118; // px/sec calm friendly server pace
+export const STAFF_SPEECH_DURATION_MS = 3_800;
+
+export const SNACK_CATALOG = [
+  { id: 'samosa', label: 'Crispy Samosa', shortLabel: 'Samosa', color: '#d99838' },
+  { id: 'burger', label: 'Mini Slider', shortLabel: 'Slider', color: '#c47438' },
+  { id: 'nachos', label: 'Loaded Nachos', shortLabel: 'Nachos', color: '#e6b83d' },
+  { id: 'fries', label: 'Golden Fries', shortLabel: 'Fries', color: '#f2c94c' },
+  { id: 'cupcake', label: 'Berry Cupcake', shortLabel: 'Cupcake', color: '#e07a9c' },
+] as const;
+export type SnackKind = (typeof SNACK_CATALOG)[number]['id'];
+
 export const CAKE_PHYSICS_CONFIG = {
   stunDurationMs: CAKE_STUN_DURATION_MS,
   throwCooldownMs: COOLDOWN_THROW_MS,
@@ -174,6 +191,7 @@ export const ITEM_TYPE_GOLDEN_KEY = 'golden_key';
 export const ITEM_TYPE_CAKE_SLICE = 'cake_slice';
 export const ITEM_TYPE_FRESH_CAKE = 'fresh_cake';
 export const ITEM_TYPE_DRINK_BOTTLE = 'drink_bottle';
+export const ITEM_TYPE_SNACK = 'party_snack';
 
 export const EFFECT_CAKE_HIT = 'cake_hit';
 export const EFFECT_CAKE_STUNNED = 'cake_stunned';
@@ -185,6 +203,8 @@ export const EFFECT_SMOKING = 'smoking';
 export const EFFECT_SPILLING = 'spilling_drink';
 export const EFFECT_SLIP_FALL = 'slip_fall';
 export const EFFECT_SLIDING = 'wet_sliding';
+export const EFFECT_EATING_SNACK = 'eating_snack';
+export const EFFECT_EATING_DINNER = 'eating_dinner';
 
 export const UPLOADED_TRACK_URL = '/assets/aistudio/muc_c97cecc3.mp3';
 export const SLAP_SOUND_URL = '/assets/aistudio/freesound_community-hard-slap-46388_4cb085b8.mp3';

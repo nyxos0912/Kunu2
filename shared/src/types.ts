@@ -566,6 +566,64 @@ export interface ToiletFlushedEvent {
   timestamp: number;
 }
 
+// === STAFF NPCs (DJ, WAITRESSES, SNACKS & DINING SERVICE) ===
+
+export type StaffRole = 'dj' | 'drinks_waitress' | 'snacks_waitress' | 'dining_waitress';
+
+export type StaffCarryKind = 'none' | 'drinks_tray' | 'snacks_tray' | 'dinner_tray';
+
+export interface StaffNpcState {
+  id: string;
+  role: StaffRole;
+  name: string;
+  position: Vec2;
+  facing: FacingDirection;
+  animationState: AnimationState;
+  carryingKind: StaffCarryKind;
+  carryingColor?: string;
+  speechText?: string | null;
+  speechExpiresAt?: number | null;
+  targetSeatId?: string | null;
+  targetPlayerId?: string | null;
+}
+
+export type DinnerOrderStatus = 'asking' | 'fetching' | 'served' | 'eating' | 'finished';
+
+export interface DinnerOrderState {
+  playerId: string;
+  seatId: string;
+  status: DinnerOrderStatus;
+  hasDrink: boolean;
+  drinkColor?: string;
+  updatedAt: number;
+}
+
+export interface StaffStateSnapshot {
+  npcs: StaffNpcState[];
+  dinnerOrders: DinnerOrderState[];
+}
+
+export type StaffAction =
+  | 'request_drink'
+  | 'request_snack'
+  | 'eat_snack'
+  | 'dinner_accept'
+  | 'dinner_decline'
+  | 'eat_dinner';
+
+export interface StaffControlPayload {
+  action: StaffAction;
+  eventId?: string;
+}
+
+export interface StaffActionResult {
+  action: StaffAction;
+  snackKind?: string;
+  snackLabel?: string;
+  bottleColor?: string;
+  message?: string;
+}
+
 // === ROOM SNAPSHOT ===
 
 export interface RoomSnapshot {
@@ -586,6 +644,7 @@ export interface RoomSnapshot {
   floorSplats?: CakeFloorSplat[];
   drinkSpills?: DrinkSpill[];
   bottle?: BottleState;
+  staff?: StaffStateSnapshot;
   finaleTriggeredAt: number | null;
 }
 
@@ -760,6 +819,15 @@ export type GameEvent =
       playerName: string;
       tagLabel: string;
       timestamp: number;
+    }
+  | {
+      type: 'staff:updated';
+      roomCode: string;
+      action: StaffAction;
+      playerId: string;
+      playerName: string;
+      detail?: string;
+      timestamp: number;
     };
 
 export type RoomErrorCode =
@@ -870,6 +938,7 @@ export interface ServerToClientEvents {
   'drink:spilled': (event: DrinkSpilledEvent) => void;
   'player:slipped': (event: PlayerSlippedEvent) => void;
   'toilet:flushed': (event: ToiletFlushedEvent) => void;
+  'staff:state': (state: StaffStateSnapshot) => void;
   'party:finale': (event: PartyFinaleEvent) => void;
 }
 
@@ -964,5 +1033,9 @@ export interface ClientToServerEvents {
   'toilet:use': (
     payload: ToiletUsePayload,
     callback?: (result: RoomActionResult<ToiletFlushedEvent>) => void,
+  ) => void;
+  'staff:control': (
+    payload: StaffControlPayload,
+    callback?: (result: RoomActionResult<StaffActionResult>) => void,
   ) => void;
 }

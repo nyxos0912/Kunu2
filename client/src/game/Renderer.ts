@@ -19,6 +19,7 @@ import {
   getFireplaceAnchor,
   getFireplaceWarmthAt,
   getSeatChatGroupKey,
+  getTableDinnerSpotForSeat,
   getTableDrinkSpotForSeat,
   getTvMediaById,
   isRoomInCompleteDarkness,
@@ -28,6 +29,7 @@ import {
   type CakeBallSnapshot,
   type CakeFloorSplat,
   type CakeStateSnapshot,
+  type DinnerOrderState,
   type DjState,
   type DrinkSpill,
   type FurnitureProp,
@@ -35,6 +37,8 @@ import {
   type PartyEmote,
   type PlayerRole,
   type RoomSeat,
+  type StaffNpcState,
+  type StaffStateSnapshot,
   type TvState,
   type Vec2,
 } from '@shared/index.ts';
@@ -108,6 +112,7 @@ export interface DynamicWorldRenderState {
   projectiles: readonly CakeBallSnapshot[];
   floorSplats?: readonly CakeFloorSplat[];
   drinkSpills?: readonly DrinkSpill[];
+  staff?: StaffStateSnapshot | null;
   bottle?: BottleState | null;
   highlightedBalloonId: string | null;
   emotes: readonly ActiveEmoteBubble[];
@@ -747,7 +752,24 @@ export class Renderer {
       });
 
       // Automatically set held drink bottle onto empty table spot while seated at a table
-      if (entity.isSitting && entity.hasDrinkBottle && !entity.isSpilling && entity.seatId) {
+      // (skip if this player has a served banquet dinner order that renders the drink beside the plate)
+      const hasDinnerDrinkSpot = Boolean(
+        entity.seatId &&
+          dynamic?.staff?.dinnerOrders.some(
+            (o) =>
+              o.playerId === entity.id &&
+              o.seatId === entity.seatId &&
+              o.hasDrink &&
+              (o.status === 'served' || o.status === 'eating' || o.status === 'finished'),
+          ),
+      );
+      if (
+        entity.isSitting &&
+        entity.hasDrinkBottle &&
+        !entity.isSpilling &&
+        entity.seatId &&
+        !hasDinnerDrinkSpot
+      ) {
         const tableSpot = getTableDrinkSpotForSeat(entity.seatId);
         if (tableSpot) {
           const bottleColor = entity.drinkBottleColor || '#f2a65a';
@@ -767,6 +789,40 @@ export class Renderer {
     for (const playerId of this.playerChillById.keys()) {
       if (!activePlayerIds.has(playerId)) {
         this.playerChillById.delete(playerId);
+      }
+    }
+
+    // Staff NPCs (DJ man with headphones + Drinks, Snacks & Dining waitresses)
+    if (dynamic?.staff) {
+      const djPlaying = Boolean(dynamic.dj?.isPlaying);
+      for (const npc of dynamic.staff.npcs) {
+        // DJ stands behind dj_booth_main (sortY 192) so upper torso & headphones peek cleanly over decks
+        const npcSortY = npc.role === 'dj' ? 132 : npc.position.y;
+        drawQueue.push({
+          sortY: npcSortY,
+          draw: (targetCtx) =>
+            this.drawStaffNpc(
+              targetCtx,
+              npc,
+              elapsedMs,
+              now,
+              djPlaying,
+              postLightmapOverlays,
+            ),
+        });
+      }
+
+      // Served dinner plates (+ side bar drink) on banquet table
+      for (const order of dynamic.staff.dinnerOrders) {
+        if (order.status !== 'served' && order.status !== 'eating' && order.status !== 'finished') {
+          continue;
+        }
+        const spot = getTableDinnerSpotForSeat(order.seatId);
+        if (!spot) continue;
+        drawQueue.push({
+          sortY: spot.sortY + 5,
+          draw: (targetCtx) => this.drawTableDinnerOrder(targetCtx, order, spot, elapsedMs),
+        });
       }
     }
 
@@ -3449,6 +3505,63 @@ export class Renderer {
       ctx.globalAlpha = isAway ? 0.52 : 1;
     }
 
+    // Held snack sprite (samosa, burger, nachos, fries, cupcake)
+    if (entity.hasSnack && !entity.isEatingSnack) {
+      const sx = entity.facing === 'left' ? px - 16 : px + 8;
+      const sy = drawY + 23;
+      const sc = entity.snackColor || '#f2b84b';
+      ctx.fillStyle = '#fff5e6';
+      ctx.fillRect(sx - 1, sy + 5, 10, 3);
+      ctx.fillStyle = '#241813';
+      ctx.fillRect(sx, sy + 1, 8, 5);
+      ctx.fillStyle = sc;
+      if (entity.snackKind === 'samosa') {
+        ctx.fillRect(sx + 1, sy + 3, 6, 3);
+        ctx.fillRect(sx + 2, sy + 1, 4, 2);
+        ctx.fillRect(sx + 3, sy, 2, 1);
+      } else if (entity.snackKind === 'cupcake') {
+        ctx.fillStyle = '#b57b4a';
+        ctx.fillRect(sx + 1, sy + 3, 6, 3);
+        ctx.fillStyle = sc;
+        ctx.fillRect(sx + 1, sy + 1, 6, 3);
+        ctx.fillStyle = '#ff4d6d';
+        ctx.fillRect(sx + 3, sy - 1, 2, 2);
+      } else if (entity.snackKind === 'burger') {
+        ctx.fillStyle = '#d99141';
+        ctx.fillRect(sx + 1, sy + 4, 6, 2);
+        ctx.fillStyle = '#5c3317';
+        ctx.fillRect(sx + 1, sy + 2, 6, 2);
+        ctx.fillStyle = '#5cb85c';
+        ctx.fillRect(sx + 1, sy + 2, 6, 1);
+        ctx.fillStyle = '#e6aa5c';
+        ctx.fillRect(sx + 1, sy, 6, 2);
+      } else {
+        ctx.fillRect(sx + 1, sy + 1, 6, 5);
+        ctx.fillStyle = '#ffe694';
+        ctx.fillRect(sx + 2, sy, 4, 2);
+      }
+    }
+
+    // Chewing / eating crumbs & cozy delight animation
+    if (entity.isEatingSnack || entity.isEatingDinner) {
+      const chewBob = Math.sin(elapsedMs * 0.025) * 1.5;
+      for (let i = 0; i < 4; i++) {
+        const p = (elapsedMs * 0.004 + i * 0.25) % 1;
+        const cx = px + (i % 2 === 0 ? -1 : 1) * (4 + p * 10);
+        const cy = drawY + 18 + chewBob - p * 4 + p * p * 12;
+        ctx.fillStyle = i % 2 === 0 ? (entity.snackColor || '#f2c14e') : '#fff0c2';
+        ctx.globalAlpha = Math.max(0.2, 1 - p);
+        ctx.fillRect(Math.round(cx), Math.round(cy), 2, 2);
+      }
+      ctx.globalAlpha = isAway ? 0.52 : 1;
+      const heartLift = Math.round(Math.sin(elapsedMs * 0.01) * 2.5);
+      ctx.fillStyle = '#ff8fab';
+      ctx.fillRect(px - 2, drawY - 2 + heartLift, 2, 2);
+      ctx.fillRect(px + 2, drawY - 2 + heartLift, 2, 2);
+      ctx.fillRect(px - 1, drawY + heartLift, 4, 2);
+      ctx.fillRect(px, drawY + 2 + heartLift, 2, 1);
+    }
+
     // Smoking prop + wispy rising pixel smoke puffs
     if (entity.isSmoking) {
       const dirX = entity.facing === 'left' ? -1 : 1;
@@ -3909,6 +4022,362 @@ export class Renderer {
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
     ctx.fillRect(bx + 1, by + 5, 1, 5);
     ctx.restore();
+  }
+
+  private drawTableDinnerOrder(
+    ctx: CanvasRenderingContext2D,
+    order: DinnerOrderState,
+    spot: { plate: Vec2; drink: Vec2; sortY: number },
+    elapsedMs: number,
+  ): void {
+    ctx.save();
+    const px = Math.round(spot.plate.x);
+    const py = Math.round(spot.plate.y);
+
+    // Placemat & contact shadow
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.28)';
+    ctx.fillRect(px - 10, py - 5, 20, 12);
+    ctx.fillStyle = '#7a2c38';
+    ctx.fillRect(px - 9, py - 5, 18, 10);
+    ctx.fillStyle = '#d9ad52';
+    ctx.fillRect(px - 9, py - 5, 18, 1);
+    ctx.fillRect(px - 9, py + 4, 18, 1);
+
+    // Ceramic dinner plate
+    ctx.fillStyle = '#f8f3eb';
+    ctx.beginPath();
+    ctx.ellipse(px, py, 7.5, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c8bfb0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    if (order.status === 'finished') {
+      // Clean/empty plate with tiny fork & knife
+      ctx.fillStyle = '#e6ddd0';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 4.8, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Hearty plated dinner: golden rice/pasta, grilled main, green herbs
+      ctx.fillStyle = '#e8c474';
+      ctx.beginPath();
+      ctx.ellipse(px - 2, py, 3.6, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a8532a';
+      ctx.beginPath();
+      ctx.ellipse(px + 2.5, py - 0.5, 3, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5bb35f';
+      ctx.fillRect(px - 1, py - 2, 3, 2);
+      ctx.fillStyle = '#ffd670';
+      ctx.fillRect(px + 1, py - 1, 2, 1);
+
+      // Gentle rising hot steam wisps
+      for (let i = 0; i < 2; i++) {
+        const sp = (elapsedMs * 0.0014 + i * 0.5 + px * 0.01) % 1;
+        const sx = px - 2 + i * 4 + Math.sin(sp * 6) * 1.5;
+        const sy = py - 5 - sp * 9;
+        ctx.fillStyle = `rgba(255, 250, 240, ${((1 - sp) * 0.65).toFixed(3)})`;
+        ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
+      }
+    }
+
+    // Mini silver fork & knife beside plate
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(px - 11, py - 3, 1, 6);
+    ctx.fillRect(px + 10, py - 3, 1, 6);
+
+    ctx.restore();
+
+    // If the guest bought/held a bar drink, place it right next to their dinner plate!
+    if (order.hasDrink) {
+      this.drawTableDrinkBottle(
+        ctx,
+        spot.drink.x,
+        spot.drink.y,
+        order.drinkColor || '#f2a65a',
+      );
+    }
+  }
+
+  private drawStaffNpc(
+    ctx: CanvasRenderingContext2D,
+    npc: StaffNpcState,
+    elapsedMs: number,
+    now: number,
+    djPlaying: boolean,
+    postLightmapOverlays?: Array<(targetCtx: CanvasRenderingContext2D) => void>,
+  ): void {
+    const px = Math.round(npc.position.x);
+    const py = Math.round(npc.position.y);
+    const isWalking = npc.animationState === 'walk';
+    const isDj = npc.role === 'dj';
+    const step = isWalking ? Math.sin(elapsedMs * 0.016 + px * 0.04) : 0;
+    const bounce = isDj && djPlaying
+      ? Math.abs(Math.sin(elapsedMs * 0.011)) * -3
+      : isWalking
+        ? Math.abs(step) * -2.2
+        : Math.sin(elapsedMs * 0.004 + (npc.id.length * 1.3)) * 0.7;
+    const bodyY = Math.round(py + bounce);
+
+    ctx.save();
+
+    // Soft ground shadow (skip visible floor shadow for DJ tucked behind booth)
+    if (!isDj) {
+      ctx.fillStyle = 'rgba(18, 10, 6, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(px, py + 2, 11, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Role styling palette
+    const skin = isDj ? '#d6a47e' : npc.role === 'drinks_waitress' ? '#f0c7a4' : npc.role === 'snacks_waitress' ? '#dfb08a' : '#e6b891';
+    const hair = isDj ? '#1f191a' : npc.role === 'drinks_waitress' ? '#4a261c' : npc.role === 'snacks_waitress' ? '#1c1518' : '#3a221c';
+    const outfit =
+      isDj
+        ? '#1f2433'
+        : npc.role === 'drinks_waitress'
+          ? '#8f2947'
+          : npc.role === 'snacks_waitress'
+            ? '#2f6d58'
+            : '#5c2f6e';
+    const trim =
+      isDj
+        ? '#45e3d8'
+        : npc.role === 'drinks_waitress'
+          ? '#ffd1dc'
+          : npc.role === 'snacks_waitress'
+            ? '#ffd166'
+            : '#f5c878';
+
+    // Legs / shoes (hidden for DJ behind decks)
+    if (!isDj) {
+      const legL = Math.round(step * 2.5);
+      const legR = Math.round(-step * 2.5);
+      ctx.fillStyle = '#241813';
+      ctx.fillRect(px - 5, bodyY - 8 + legL, 4, 9);
+      ctx.fillRect(px + 1, bodyY - 8 + legR, 4, 9);
+    }
+
+    // Torso / dress / jacket with crisp dark outline
+    ctx.fillStyle = '#1b110d';
+    ctx.fillRect(px - 8, bodyY - 24, 16, 17);
+    ctx.fillStyle = outfit;
+    ctx.fillRect(px - 7, bodyY - 23, 14, 15);
+    // Accent collar/trim
+    ctx.fillStyle = trim;
+    ctx.fillRect(px - 4, bodyY - 23, 8, 2);
+
+    if (isDj) {
+      // Cool DJ bomber jacket zipper & glowing equalizer bar on chest
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 2, bodyY - 21, 4, 13);
+      ctx.fillStyle = djPlaying ? '#45e3d8' : '#64748b';
+      ctx.fillRect(px - 1, bodyY - 20, 2, 11);
+      // Raised DJ arms grooving toward turntables
+      const armWave = djPlaying ? Math.sin(elapsedMs * 0.014) * 3 : 0;
+      ctx.fillStyle = outfit;
+      ctx.fillRect(px - 11, Math.round(bodyY - 21 + armWave), 4, 9);
+      ctx.fillRect(px + 7, Math.round(bodyY - 21 - armWave), 4, 9);
+      ctx.fillStyle = skin;
+      ctx.fillRect(px - 11, Math.round(bodyY - 12 + armWave), 4, 3);
+      ctx.fillRect(px + 7, Math.round(bodyY - 12 - armWave), 4, 3);
+    } else {
+      // Crisp white waitress apron + bow tie
+      ctx.fillStyle = '#fff9f2';
+      ctx.fillRect(px - 5, bodyY - 18, 10, 10);
+      ctx.fillStyle = '#e5dcd1';
+      ctx.fillRect(px - 5, bodyY - 18, 10, 1);
+      ctx.fillStyle = trim;
+      ctx.fillRect(px - 2, bodyY - 22, 4, 2);
+      // Little flared skirt bottom
+      ctx.fillStyle = outfit;
+      ctx.fillRect(px - 8, bodyY - 10, 16, 3);
+      ctx.fillStyle = '#fff9f2';
+      ctx.fillRect(px - 5, bodyY - 10, 10, 3);
+    }
+
+    // Head
+    const headY = bodyY - 37;
+    ctx.fillStyle = '#1b110d';
+    ctx.fillRect(px - 7, headY - 1, 14, 14);
+    ctx.fillStyle = skin;
+    ctx.fillRect(px - 6, headY, 12, 12);
+
+    // Hair styling per character
+    ctx.fillStyle = hair;
+    ctx.fillRect(px - 7, headY - 2, 14, 5);
+    if (isDj) {
+      // Styled textured fade top
+      ctx.fillRect(px - 6, headY - 4, 12, 3);
+      // Cool dark sunglasses with cyan glint
+      ctx.fillStyle = '#0c0f16';
+      ctx.fillRect(px - 5, headY + 4, 4, 3);
+      ctx.fillRect(px + 1, headY + 4, 4, 3);
+      ctx.fillRect(px - 1, headY + 4, 2, 1);
+      ctx.fillStyle = djPlaying ? '#7df9ff' : '#94a3b8';
+      ctx.fillRect(px - 4, headY + 5, 2, 1);
+      ctx.fillRect(px + 2, headY + 5, 2, 1);
+      // Subtle grin
+      ctx.fillStyle = '#fff4e6';
+      ctx.fillRect(px - 2, headY + 9, 4, 1);
+
+      // Oversized studio DJ HEADPHONES!
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(px - 8, headY - 5, 16, 2); // headband arc top
+      ctx.fillRect(px - 9, headY - 3, 2, 7); // left strap
+      ctx.fillRect(px + 7, headY - 3, 2, 7); // right strap
+      // Earcups with pulsing cyan LED rings
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 11, headY + 2, 5, 7);
+      ctx.fillRect(px + 6, headY + 2, 5, 7);
+      ctx.fillStyle = djPlaying && Math.sin(elapsedMs * 0.015) > -0.2 ? '#45e3d8' : '#2d7a78';
+      ctx.fillRect(px - 10, headY + 3, 3, 5);
+      ctx.fillRect(px + 7, headY + 3, 3, 5);
+      ctx.fillStyle = '#e0fffe';
+      ctx.fillRect(px - 9, headY + 4, 1, 2);
+      ctx.fillRect(px + 8, headY + 4, 1, 2);
+    } else {
+      // Waitress hair sides & neat bun / ponytail
+      if (npc.facing !== 'up') {
+        ctx.fillRect(px - 7, headY + 2, 2, 7);
+        ctx.fillRect(px + 5, headY + 2, 2, 7);
+        // Eyes + rosy cheeks + friendly smile
+        ctx.fillStyle = '#241813';
+        ctx.fillRect(px - 4, headY + 5, 2, 2);
+        ctx.fillRect(px + 2, headY + 5, 2, 2);
+        ctx.fillStyle = 'rgba(255, 130, 150, 0.55)';
+        ctx.fillRect(px - 5, headY + 7, 2, 1);
+        ctx.fillRect(px + 3, headY + 7, 2, 1);
+        ctx.fillStyle = '#b8505a';
+        ctx.fillRect(px - 1, headY + 8, 2, 1);
+      } else {
+        ctx.fillRect(px - 6, headY + 2, 12, 8);
+      }
+      // Cute hair bun + matching ribbon headband
+      ctx.fillStyle = hair;
+      ctx.fillRect(px - 3, headY - 6, 6, 4);
+      ctx.fillStyle = trim;
+      ctx.fillRect(px - 5, headY - 2, 10, 2);
+    }
+
+    // Carried service trays for the 3 waitresses
+    if (!isDj && npc.carryingKind !== 'none') {
+      const side = npc.facing === 'left' ? -12 : npc.facing === 'right' ? 6 : 7;
+      const tx = px + side;
+      const ty = bodyY - 19;
+      ctx.fillStyle = '#cfd8e3';
+      ctx.fillRect(tx - 2, ty + 3, 14, 3);
+      ctx.fillStyle = '#eef4fa';
+      ctx.fillRect(tx - 1, ty + 3, 12, 1);
+      if (npc.carryingKind === 'drinks_tray') {
+        // Trio of colorful cocktail bottles/glasses
+        ctx.fillStyle = '#f2a65a';
+        ctx.fillRect(tx, ty - 2, 3, 5);
+        ctx.fillStyle = '#5ec7e8';
+        ctx.fillRect(tx + 4, ty - 4, 3, 7);
+        ctx.fillStyle = '#ff6f91';
+        ctx.fillRect(tx + 8, ty - 1, 3, 4);
+      } else if (npc.carryingKind === 'snacks_tray') {
+        // Golden snack platter piled high
+        ctx.fillStyle = '#e09132';
+        ctx.fillRect(tx, ty - 1, 4, 4);
+        ctx.fillRect(tx + 4, ty - 2, 4, 5);
+        ctx.fillRect(tx + 8, ty - 1, 3, 4);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(tx + 1, ty - 1, 2, 1);
+        ctx.fillRect(tx + 5, ty - 2, 2, 1);
+      } else if (npc.carryingKind === 'dinner_tray') {
+        // Covered silver dinner cloche (+ guest's bar drink if they bought one!)
+        ctx.fillStyle = '#dce5ef';
+        ctx.beginPath();
+        ctx.arc(tx + 5, ty + 3, 5.5, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = '#f2c14e';
+        ctx.fillRect(tx + 4, ty - 3, 2, 2);
+        if (npc.carryingColor) {
+          ctx.fillStyle = npc.carryingColor;
+          ctx.fillRect(tx + 10, ty - 4, 4, 7);
+          ctx.fillStyle = '#fff6e0';
+          ctx.fillRect(tx + 11, ty - 1, 2, 2);
+        }
+      }
+    }
+
+    ctx.restore();
+
+    // Post-lightmap crisp name tag, DJ music notes & waitress speech bubbles!
+    const drawOverlay = (targetCtx: CanvasRenderingContext2D) => {
+      targetCtx.save();
+
+      // Floating music notes above DJ Max while playing
+      if (isDj && djPlaying) {
+        for (let i = 0; i < 2; i++) {
+          const np = (elapsedMs * 0.0011 + i * 0.5) % 1;
+          const nx = px - 10 + i * 20 + Math.sin(np * 6) * 4;
+          const ny = headY - 8 - np * 18;
+          targetCtx.globalAlpha = Math.max(0.2, 1 - np);
+          targetCtx.font = 'bold 11px system-ui, sans-serif';
+          targetCtx.fillStyle = i === 0 ? '#7df9ff' : '#ffd166';
+          targetCtx.textAlign = 'center';
+          targetCtx.fillText(i === 0 ? '♪' : '♫', nx, ny);
+        }
+        targetCtx.globalAlpha = 1;
+      }
+
+      // Subtle role nameplate
+      const label = npc.name;
+      targetCtx.font = 'bold 8.5px system-ui, sans-serif';
+      const tw = targetCtx.measureText(label).width;
+      const tagY = headY - 12;
+      targetCtx.fillStyle = 'rgba(24, 14, 10, 0.78)';
+      targetCtx.fillRect(Math.round(px - tw * 0.5 - 4), tagY - 7, Math.round(tw + 8), 11);
+      targetCtx.strokeStyle = trim;
+      targetCtx.lineWidth = 0.8;
+      targetCtx.strokeRect(Math.round(px - tw * 0.5 - 4) + 0.5, tagY - 6.5, Math.round(tw + 7), 10);
+      targetCtx.fillStyle = '#fff8ee';
+      targetCtx.textAlign = 'center';
+      targetCtx.textBaseline = 'middle';
+      targetCtx.fillText(label, px, tagY - 1.5);
+
+      // Crisp floating speech bubble (e.g. "Sir, wanna eat?")
+      if (npc.speechText && (!npc.speechExpiresAt || npc.speechExpiresAt > now)) {
+        const text = npc.speechText;
+        targetCtx.font = 'bold 9.5px system-ui, sans-serif';
+        const bw = Math.max(52, targetCtx.measureText(text).width + 14);
+        const bh = 18;
+        const bx = Math.round(px - bw * 0.5);
+        const by = tagY - 30;
+        targetCtx.fillStyle = '#fff9f0';
+        targetCtx.strokeStyle = '#3b2416';
+        targetCtx.lineWidth = 1.4;
+        targetCtx.beginPath();
+        targetCtx.roundRect(bx, by, bw, bh, 6);
+        targetCtx.fill();
+        targetCtx.stroke();
+        // Tail
+        targetCtx.fillStyle = '#fff9f0';
+        targetCtx.beginPath();
+        targetCtx.moveTo(px - 4, by + bh - 1);
+        targetCtx.lineTo(px + 4, by + bh - 1);
+        targetCtx.lineTo(px, by + bh + 5);
+        targetCtx.closePath();
+        targetCtx.fill();
+        targetCtx.fillStyle = '#2d1910';
+        targetCtx.textAlign = 'center';
+        targetCtx.textBaseline = 'middle';
+        targetCtx.fillText(text, px, by + bh * 0.5 + 0.5);
+      }
+
+      targetCtx.restore();
+    };
+
+    if (postLightmapOverlays) {
+      postLightmapOverlays.push(drawOverlay);
+    } else {
+      drawOverlay(ctx);
+    }
   }
 
   private queueCozySeatedChatBubbles(

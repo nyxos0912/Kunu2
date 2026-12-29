@@ -7,3 +7,4 @@ export * from './CakeSystem.ts';
 export * from './ProjectileSystem.ts';
 export * from './GiftSystem.ts';
 export * from './BottleSystem.ts';
+export * from './StaffSystem.ts';

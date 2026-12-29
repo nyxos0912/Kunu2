@@ -46,6 +46,7 @@ export type FurnitureKind =
   | 'record_stand'
   | 'tv_stand'
   | 'cake_fridge'
+  | 'waitress_counter'
   | 'toilet';
 
 export interface FurnitureProp {
@@ -252,6 +253,14 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
       borderColor: '#cfa05a',
       accentColor: '#ebd4af',
     },
+    // Waitress Corner & Mini Bar service runner (connects food/snacks counter with the bar)
+    {
+      id: 'rug_waitress_corner',
+      rect: { x: 472, y: 144, width: 236, height: 48 },
+      primaryColor: '#5e312c',
+      borderColor: '#e0a96b',
+      accentColor: '#f7e6cf',
+    },
   ],
   windows: [
     { x: 196, y: 18, width: 108, height: 58 },
@@ -281,6 +290,13 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
       rect: { x: 720, y: 22, width: 160, height: 116 },
       collider: { x: 726, y: 92, width: 148, height: 42 },
       sortY: 132,
+    },
+    {
+      id: 'waitress_counter_north',
+      kind: 'waitress_counter',
+      rect: { x: 484, y: 78, width: 98, height: 68 },
+      collider: { x: 488, y: 100, width: 90, height: 42 },
+      sortY: 144,
     },
     {
       id: 'mini_bar_north',
@@ -670,6 +686,14 @@ export function getMiniBarAnchor(): Vec2 {
     return { x: bar.rect.x + bar.rect.width * 0.5, y: bar.rect.y + bar.rect.height };
   }
   return { x: 649, y: 144 };
+}
+
+export function getWaitressCornerAnchor(): Vec2 {
+  const counter = PARTY_ROOM_WORLD.furniture.find((item) => item.kind === 'waitress_counter');
+  if (counter) {
+    return { x: counter.rect.x + counter.rect.width * 0.5, y: counter.rect.y + counter.rect.height + 6 };
+  }
+  return { x: 533, y: 152 };
 }
 
 export function getToiletAnchor(): Vec2 {

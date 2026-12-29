@@ -3,25 +3,31 @@ import {
   INTERACTION_RANGE_BALLOON,
   INTERACTION_RANGE_PLAYER,
   INTERACTION_RANGE_SLAP,
+  INTERACTION_RANGE_WAITRESS,
   findNearestCandleTarget,
   findNearestOtherPlayer,
   findNearestSeat,
   findNearestUnpoppedBalloon,
   findNearestWindowIndex,
   getHeldSliceId,
+  getHeldSnackInfo,
   hasDrinkBottle,
   hasFreshCake,
   hasGoldenKey,
+  hasSnack,
   isCakeTableOccupied,
   isNearBottleTable,
   isNearFireplace,
   isNearFridge,
   isNearMiniBar,
   isNearToilet,
+  isNearWaitressCorner,
   isNearZone,
+  isWithinRange,
   type BalloonPublic,
   type CakeProjectileKind,
   type CandleTargetId,
+  type DinnerOrderState,
   type PlayerSnapshot,
   type RoomSeat,
   type RoomSnapshot,
@@ -52,6 +58,15 @@ export interface InteractionEligibility {
   nearMiniBar: boolean;
   nearToilet: boolean;
   hasDrinkBottle: boolean;
+  hasSnack: boolean;
+  heldSnackLabel: string | null;
+  nearWaitressCorner: boolean;
+  nearDrinksWaitress: boolean;
+  nearSnacksWaitress: boolean;
+  canGetDrinkFromStaff: boolean;
+  canGetSnackFromStaff: boolean;
+  dinnerOrder: DinnerOrderState | null;
+  canEatDinner: boolean;
   isSmoking: boolean;
   heldThrowKind: CakeProjectileKind;
   nearestBalloon: BalloonPublic | null;
@@ -104,6 +119,15 @@ export function computeInteractionEligibility(
     nearMiniBar: false,
     nearToilet: false,
     hasDrinkBottle: false,
+    hasSnack: false,
+    heldSnackLabel: null,
+    nearWaitressCorner: false,
+    nearDrinksWaitress: false,
+    nearSnacksWaitress: false,
+    canGetDrinkFromStaff: false,
+    canGetSnackFromStaff: false,
+    dinnerOrder: null,
+    canEatDinner: false,
     isSmoking: false,
     heldThrowKind: 'cake_ball',
     nearestBalloon: null,
@@ -201,6 +225,22 @@ export function computeInteractionEligibility(
   const nearMiniBar = isNearMiniBar(pos);
   const nearToilet = isNearToilet(pos);
   const playerHasDrinkBottle = hasDrinkBottle(local.inventory);
+  const snackInfo = getHeldSnackInfo(local.inventory);
+  const playerHasSnack = hasSnack(local.inventory);
+  const nearWaitressCorner = isNearWaitressCorner(pos);
+  const drinksNpc = snapshot.staff?.npcs.find((n) => n.role === 'drinks_waitress');
+  const snacksNpc = snapshot.staff?.npcs.find((n) => n.role === 'snacks_waitress');
+  const nearDrinksWaitress = Boolean(
+    drinksNpc && isWithinRange(pos, drinksNpc.position, INTERACTION_RANGE_WAITRESS),
+  );
+  const nearSnacksWaitress = Boolean(
+    snacksNpc && isWithinRange(pos, snacksNpc.position, INTERACTION_RANGE_WAITRESS),
+  );
+  const canGetDrinkFromStaff = nearDrinksWaitress || nearWaitressCorner;
+  const canGetSnackFromStaff = nearSnacksWaitress || nearWaitressCorner;
+  const dinnerOrder =
+    snapshot.staff?.dinnerOrders.find((o) => o.playerId === local.id) ?? null;
+  const canEatDinner = Boolean(dinnerOrder && dinnerOrder.status === 'served' && isSitting);
   const isSmoking = local.statusEffects.some((e) => e.effectType === EFFECT_SMOKING);
   const heldThrowKind: CakeProjectileKind = playerHasFreshCake
     ? 'whole_cake'
@@ -259,6 +299,15 @@ export function computeInteractionEligibility(
     nearMiniBar,
     nearToilet,
     hasDrinkBottle: playerHasDrinkBottle,
+    hasSnack: playerHasSnack,
+    heldSnackLabel: snackInfo?.shortLabel ?? null,
+    nearWaitressCorner,
+    nearDrinksWaitress,
+    nearSnacksWaitress,
+    canGetDrinkFromStaff,
+    canGetSnackFromStaff,
+    dinnerOrder,
+    canEatDinner,
     isSmoking,
     heldThrowKind,
     nearestBalloon,

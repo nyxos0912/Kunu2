@@ -3,6 +3,8 @@ import {
   EFFECT_CAKE_HIT,
   EFFECT_CAKE_SMEARED,
   EFFECT_CAKE_STUNNED,
+  EFFECT_EATING_DINNER,
+  EFFECT_EATING_SNACK,
   EFFECT_SLIDING,
   EFFECT_SLIP_FALL,
   EFFECT_SMOKING,
@@ -10,9 +12,11 @@ import {
   PLAYER_COLLIDER_RADIUS,
   getDrinkBottleColor,
   getHeldSliceId,
+  getHeldSnackInfo,
   hasDrinkBottle,
   hasFreshCake,
   hasGoldenKey,
+  hasSnack,
   resolvePlayerCollisions,
   type AnimationState,
   type ConnectionStatus,
@@ -50,6 +54,11 @@ export interface RenderableEntity {
   seatId: string | null;
   hasDrinkBottle: boolean;
   drinkBottleColor: string;
+  hasSnack: boolean;
+  snackKind?: string;
+  snackColor?: string;
+  isEatingSnack: boolean;
+  isEatingDinner: boolean;
   isSmoking: boolean;
   isSpilling: boolean;
   isSlipFall: boolean;
@@ -431,6 +440,11 @@ export class EntityManager {
         seatId: entity.seatId,
         hasDrinkBottle: hasDrinkBottle(entity.inventory),
         drinkBottleColor: getDrinkBottleColor(entity.inventory),
+        hasSnack: hasSnack(entity.inventory),
+        snackKind: getHeldSnackInfo(entity.inventory)?.kind,
+        snackColor: getHeldSnackInfo(entity.inventory)?.color,
+        isEatingSnack: entity.statusEffects.some((e) => e.effectType === EFFECT_EATING_SNACK),
+        isEatingDinner: entity.statusEffects.some((e) => e.effectType === EFFECT_EATING_DINNER),
         isSmoking: entity.statusEffects.some((e) => e.effectType === EFFECT_SMOKING),
         isSpilling: entity.statusEffects.some((e) => e.effectType === EFFECT_SPILLING),
         isSlipFall: entity.statusEffects.some((e) => e.effectType === EFFECT_SLIP_FALL),

@@ -703,6 +703,114 @@ export function drawFurnitureProp(ctx: CanvasRenderingContext2D, prop: Furniture
       break;
     }
 
+    case 'waitress_counter': {
+      // Soft floor contact shadow
+      ctx.fillStyle = 'rgba(20, 10, 6, 0.34)';
+      ctx.fillRect(x + 2, y + height - 2, width - 4, 5);
+
+      // Rear mahogany service rail & warm brass shelf brackets
+      ctx.fillStyle = '#2d150c';
+      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = '#5a2f1c';
+      ctx.fillRect(x + 2, y + 2, width - 4, height - 4);
+
+      // Recessed cream-tiled pass-through backsplash
+      ctx.fillStyle = '#f2e6d4';
+      ctx.fillRect(x + 5, y + 14, width - 10, 22);
+      ctx.fillStyle = '#e0cfb7';
+      for (let tx = x + 5; tx < x + width - 5; tx += 9) {
+        ctx.fillRect(tx, y + 14, 1, 22);
+      }
+      ctx.fillRect(x + 5, y + 24, width - 10, 1);
+
+      // Chalkboard sign plaque: "SNACKS" / "SERVICE"
+      ctx.fillStyle = '#1b2421';
+      ctx.fillRect(x + 18, y + 3, width - 36, 11);
+      ctx.strokeStyle = '#d9ad52';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 18.5, y + 3.5, width - 37, 10);
+      ctx.fillStyle = '#fff0b8';
+      ctx.font = 'bold 6.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FOOD & SNACKS', x + width * 0.5, y + 8.8);
+
+      // Countertop ledge with bevel
+      ctx.fillStyle = '#3b1c10';
+      ctx.fillRect(x - 2, y + 34, width + 4, 34);
+      ctx.fillStyle = '#995c38';
+      ctx.fillRect(x - 3, y + 31, width + 6, 10);
+      ctx.fillStyle = '#d49461';
+      ctx.fillRect(x - 2, y + 32, width + 4, 2);
+
+      // Under-counter warm amber LED strip
+      ctx.fillStyle = 'rgba(255, 212, 128, 0.58)';
+      ctx.fillRect(x + 2, y + 41, width - 4, 2);
+
+      // Wainscot front cabinet panels & brass knobs
+      for (let i = 0; i < 3; i++) {
+        const px = x + 6 + i * 30;
+        ctx.fillStyle = '#4e2817';
+        ctx.fillRect(px, y + 46, 26, 17);
+        ctx.strokeStyle = '#7c452b';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, y + 46.5, 25, 16);
+        ctx.fillStyle = '#e6be6a';
+        ctx.fillRect(px + 12, y + 53, 2, 2);
+      }
+
+      // Brass foot rail
+      ctx.fillStyle = '#d9ad52';
+      ctx.fillRect(x + 6, y + height - 4, width - 12, 2);
+
+      // Counter props: silver dinner cloche, warm snack platter, napkin holder, tiny herb pot
+      // 1) Platter of golden samosas/fries (left)
+      ctx.fillStyle = '#e6c57a';
+      ctx.fillRect(x + 8, y + 29, 20, 4);
+      ctx.fillStyle = '#d98a38';
+      ctx.fillRect(x + 10, y + 25, 5, 4);
+      ctx.fillRect(x + 16, y + 24, 5, 5);
+      ctx.fillRect(x + 22, y + 26, 4, 3);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(x + 11, y + 25, 2, 1);
+      ctx.fillRect(x + 17, y + 24, 2, 1);
+
+      // 2) Covered silver dinner cloche (center)
+      ctx.fillStyle = '#b9c6d4';
+      ctx.fillRect(x + 36, y + 29, 22, 4);
+      ctx.fillStyle = '#dce5ef';
+      ctx.beginPath();
+      ctx.arc(x + 47, y + 29, 9, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 41, y + 23, 3, 4);
+      // Little gold knob on cloche
+      ctx.fillStyle = '#f2c14e';
+      ctx.fillRect(x + 46, y + 18, 2, 2);
+
+      // 3) Stack of cream napkins + menu card (right)
+      ctx.fillStyle = '#fff6e8';
+      ctx.fillRect(x + 64, y + 26, 10, 7);
+      ctx.fillStyle = '#d94e67';
+      ctx.fillRect(x + 64, y + 29, 10, 1);
+
+      // 4) Mini basil/mint garnish pot (far right)
+      ctx.fillStyle = '#a85a3a';
+      ctx.fillRect(x + 79, y + 27, 9, 6);
+      ctx.fillStyle = '#4f9c58';
+      ctx.fillRect(x + 78, y + 23, 5, 4);
+      ctx.fillRect(x + 83, y + 22, 5, 5);
+      ctx.fillStyle = '#7ad17b';
+      ctx.fillRect(x + 80, y + 22, 3, 2);
+
+      // 5) Mini bell on front right edge
+      ctx.fillStyle = '#f2c14e';
+      ctx.fillRect(x + 86, y + 32, 6, 3);
+      ctx.fillStyle = '#fff4c2';
+      ctx.fillRect(x + 88, y + 31, 2, 1);
+      break;
+    }
+
     case 'toilet': {
       // Checkered ceramic tile bathroom floor pad
       const tileSize = 10;

@@ -434,6 +434,52 @@ export const toiletUsePayloadSchema = z.object({
   eventId: idempotencyEventIdSchema,
 });
 
+export const staffRoleSchema = z.enum(['dj', 'drinks_waitress', 'snacks_waitress', 'dining_waitress']);
+export const staffCarryKindSchema = z.enum(['none', 'drinks_tray', 'snacks_tray', 'dinner_tray']);
+export const dinnerOrderStatusSchema = z.enum(['asking', 'fetching', 'served', 'eating', 'finished']);
+export const staffActionSchema = z.enum([
+  'request_drink',
+  'request_snack',
+  'eat_snack',
+  'dinner_accept',
+  'dinner_decline',
+  'eat_dinner',
+]);
+
+export const staffControlPayloadSchema = z.object({
+  action: staffActionSchema,
+  eventId: idempotencyEventIdSchema,
+});
+
+export const staffNpcStateSchema = z.object({
+  id: z.string().min(1).max(64),
+  role: staffRoleSchema,
+  name: z.string().min(1).max(40),
+  position: vec2Schema,
+  facing: facingDirectionSchema,
+  animationState: animationStateSchema,
+  carryingKind: staffCarryKindSchema,
+  carryingColor: z.string().max(32).optional(),
+  speechText: z.string().max(120).nullable().optional(),
+  speechExpiresAt: z.number().finite().nullable().optional(),
+  targetSeatId: z.string().max(64).nullable().optional(),
+  targetPlayerId: z.string().max(64).nullable().optional(),
+});
+
+export const dinnerOrderStateSchema = z.object({
+  playerId: z.string().min(1).max(64),
+  seatId: z.string().min(1).max(64),
+  status: dinnerOrderStatusSchema,
+  hasDrink: z.boolean(),
+  drinkColor: z.string().max(32).optional(),
+  updatedAt: z.number().finite(),
+});
+
+export const staffStateSnapshotSchema = z.object({
+  npcs: z.array(staffNpcStateSchema).max(16),
+  dinnerOrders: z.array(dinnerOrderStateSchema).max(16),
+});
+
 export const roomSnapshotSchema = z.object({
   code: roomCodeSchema,
   phase: roomPhaseSchema,
@@ -452,6 +498,7 @@ export const roomSnapshotSchema = z.object({
   floorSplats: z.array(cakeFloorSplatSchema).max(32).optional(),
   drinkSpills: z.array(drinkSpillSchema).max(32).optional(),
   bottle: bottleStateSchema.optional(),
+  staff: staffStateSnapshotSchema.optional(),
   finaleTriggeredAt: z.number().finite().nullable(),
 });
 
@@ -625,6 +672,15 @@ export const gameEventSchema = z.discriminatedUnion('type', [
     playerId: z.string().min(1).max(64),
     playerName: playerNameSchema,
     tagLabel: z.string().min(1).max(32),
+    timestamp: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal('staff:updated'),
+    roomCode: roomCodeSchema,
+    action: staffActionSchema,
+    playerId: z.string().min(1).max(64),
+    playerName: playerNameSchema,
+    detail: z.string().max(120).optional(),
     timestamp: z.number().finite(),
   }),
 ]);

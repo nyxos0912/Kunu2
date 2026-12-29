@@ -20,6 +20,7 @@ import {
   Sun,
   Target,
   Tv,
+  UtensilsCrossed,
   Wind,
   Wine,
   Zap,
@@ -69,6 +70,10 @@ interface MobileControlsProps {
   onTakeSmoke?: () => void;
   onSpillDrink?: () => void;
   onUseToilet?: () => void;
+  onRequestDrinkFromStaff?: () => void;
+  onRequestSnackFromStaff?: () => void;
+  onEatSnack?: () => void;
+  onEatDinner?: () => void;
   activeDance?: PartyEmote | null;
   joinableDance?: JoinableDanceInvite | null;
 }
@@ -414,6 +419,10 @@ export function MobileControls({
   onTakeSmoke,
   onSpillDrink,
   onUseToilet,
+  onRequestDrinkFromStaff,
+  onRequestSnackFromStaff,
+  onEatSnack,
+  onEatDinner,
   activeDance,
   joinableDance,
 }: MobileControlsProps) {
@@ -425,12 +434,56 @@ export function MobileControls({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none"
+      className="pointer-events-none absolute inset-0 z-20 overflow-hidden select-none"
       data-testid="mobile-controls"
     >
-      {/* Bottom-left analog movement joystick */}
+      {/* Bottom-center Emote & Cancel Dance cluster (easy thumb reach, well away from aiming joystick) */}
       <div
-        className="pointer-events-none absolute bottom-4 left-4 landscape:bottom-3 landscape:left-4"
+        className="pointer-events-none absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 landscape:bottom-3"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        }}
+      >
+        {/* Expandable grouped emote & dance picker */}
+        {emoteOpen && (
+          <div className="pointer-events-auto max-h-[calc(100dvh-96px)] touch-pan-y overflow-y-auto rounded-xl">
+            <EmotePicker
+              compact
+              testIdPrefix="mobile-emote"
+              onSelect={(emote) => {
+                onSendEmote(emote);
+                setEmoteOpen(false);
+              }}
+            />
+          </div>
+        )}
+
+        <div className="pointer-events-none flex items-center gap-2">
+          {activeDance && onCancelDance && (
+            <PointerActionButton
+              testId="btn-action-cancel-dance"
+              label="CANCEL"
+              accent="pop"
+              disabled={disabled}
+              icon={<Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}
+              onTrigger={onCancelDance}
+            />
+          )}
+
+          <PointerActionButton
+            testId="btn-action-emote"
+            label="EMOTE"
+            accent="neutral"
+            disabled={disabled}
+            icon={<Smile className="h-4 w-4" aria-hidden="true" />}
+            onTrigger={() => setEmoteOpen((prev) => !prev)}
+          />
+        </div>
+      </div>
+
+      {/* Bottom-left analog movement joystick (inset from edge for full 360° thumb reach) */}
+      <div
+        className="pointer-events-none absolute bottom-8 left-7 landscape:bottom-7 landscape:left-10"
         style={{
           paddingBottom: 'env(safe-area-inset-bottom)',
           paddingLeft: 'env(safe-area-inset-left)',
@@ -441,23 +494,12 @@ export function MobileControls({
 
       {/* Bottom-right dedicated action cluster + CAKE aim joystick */}
       <div
-        className="pointer-events-none absolute right-3 bottom-4 flex flex-col items-end gap-2 landscape:right-4 landscape:bottom-3"
+        className="pointer-events-none absolute right-5 bottom-8 flex flex-col items-end gap-2.5 landscape:right-8 landscape:bottom-7"
         style={{
           paddingBottom: 'env(safe-area-inset-bottom)',
           paddingRight: 'env(safe-area-inset-right)',
         }}
       >
-        {/* Expandable grouped emote & dance picker */}
-        {emoteOpen && (
-          <EmotePicker
-            compact
-            testIdPrefix="mobile-emote"
-            onSelect={(emote) => {
-              onSendEmote(emote);
-              setEmoteOpen(false);
-            }}
-          />
-        )}
 
         {/* Contextual dedicated buttons row */}
         <div className="pointer-events-none flex max-w-[62vw] flex-wrap-reverse items-end justify-end gap-2 landscape:max-w-[54vw]">
@@ -764,6 +806,50 @@ export function MobileControls({
             />
           )}
 
+          {eligibility.canGetDrinkFromStaff && !eligibility.nearMiniBar && onRequestDrinkFromStaff && (
+            <PointerActionButton
+              testId="btn-action-staff-drink"
+              label="DRINK"
+              accent="gold"
+              disabled={disabled}
+              icon={<Wine className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onRequestDrinkFromStaff}
+            />
+          )}
+
+          {eligibility.canGetSnackFromStaff && onRequestSnackFromStaff && (
+            <PointerActionButton
+              testId="btn-action-staff-snack"
+              label="SNACK"
+              accent="gift"
+              disabled={disabled}
+              icon={<UtensilsCrossed className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onRequestSnackFromStaff}
+            />
+          )}
+
+          {eligibility.hasSnack && onEatSnack && (
+            <PointerActionButton
+              testId="btn-action-eat-snack"
+              label={eligibility.heldSnackLabel ? `EAT ${eligibility.heldSnackLabel}` : 'EAT'}
+              accent="fun"
+              disabled={disabled}
+              icon={<UtensilsCrossed className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onEatSnack}
+            />
+          )}
+
+          {eligibility.canEatDinner && onEatDinner && (
+            <PointerActionButton
+              testId="btn-action-eat-dinner"
+              label="EAT DINNER"
+              accent="gold"
+              disabled={disabled}
+              icon={<UtensilsCrossed className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onEatDinner}
+            />
+          )}
+
           {eligibility.nearToilet && onUseToilet && (
             <PointerActionButton
               testId="btn-action-use-toilet"
@@ -780,30 +866,8 @@ export function MobileControls({
           )}
         </div>
 
-        {/* Bottom primary row: Cancel Dance stacked directly above Emote toggle + CAKE aim joystick */}
+        {/* Bottom primary row: CAKE aim joystick */}
         <div className="pointer-events-none flex items-end gap-2.5">
-          <div className="pointer-events-none flex flex-col items-center gap-1.5">
-            {activeDance && onCancelDance && (
-              <PointerActionButton
-                testId="btn-action-cancel-dance"
-                label="CANCEL"
-                accent="pop"
-                disabled={disabled}
-                icon={<Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}
-                onTrigger={onCancelDance}
-              />
-            )}
-
-            <PointerActionButton
-              testId="btn-action-emote"
-              label="EMOTE"
-              accent="neutral"
-              disabled={disabled}
-              icon={<Smile className="h-4 w-4" aria-hidden="true" />}
-              onTrigger={() => setEmoteOpen((prev) => !prev)}
-            />
-          </div>
-
           <CakeAimJoystick
             disabled={disabled}
             throwLabel={

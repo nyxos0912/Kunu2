@@ -16,6 +16,7 @@ import {
   COOLDOWN_FRIDGE_MS,
   COOLDOWN_MINIBAR_MS,
   COOLDOWN_SPILL_MS,
+  COOLDOWN_STAFF_ACTION_MS,
   COOLDOWN_TOILET_MS,
   COOLDOWN_TV_MS,
   DRINK_BOTTLE_COLORS,
@@ -23,7 +24,11 @@ import {
   DRINK_SPILL_DURATION_MS,
   DRINK_SPILL_MAX_ACTIVE,
   DRINK_SPILL_RADIUS,
+  EATING_DINNER_DURATION_MS,
+  EATING_SNACK_DURATION_MS,
   EFFECT_BOTTLE_TAGGED,
+  EFFECT_EATING_DINNER,
+  EFFECT_EATING_SNACK,
   EFFECT_SLIDING,
   EFFECT_SLIP_FALL,
   EFFECT_SMOKING,
@@ -37,8 +42,10 @@ import {
   INTERACTION_RANGE_GROUP_DANCE,
   INTERACTION_RANGE_PLAYER,
   INTERACTION_RANGE_SLAP,
+  INTERACTION_RANGE_WAITRESS,
   ITEM_TYPE_DRINK_BOTTLE,
   ITEM_TYPE_FRESH_CAKE,
+  ITEM_TYPE_SNACK,
   MAIN_ROOM_CODE,
   MAX_FRIENDS_PER_ROOM,
   MAX_PLAYERS_PER_ROOM,
@@ -57,6 +64,7 @@ import {
   SLIP_SLIDE_SPEED,
   SLIP_SLIDE_WET_DAMPING,
   SMOKE_EFFECT_DURATION_MS,
+  SNACK_CATALOG,
   TOILET_TAG_DURATION_MS,
   TOILET_TAG_LABEL,
   distanceBetween,
@@ -66,11 +74,13 @@ import {
   getHeldSliceId,
   hasDrinkBottle,
   hasFreshCake,
+  hasSnack,
   isCakeTableOccupied,
   isNearBottleTable,
   isNearFridge,
   isNearMiniBar,
   isNearToilet,
+  isNearWaitressCorner,
   isNearZone,
   isPointInDrinkSpill,
   isWithinRange,
@@ -117,6 +127,9 @@ import {
   type RoomActionResult,
   type RoomSnapshot,
   type SessionJoinedData,
+  type StaffAction,
+  type StaffActionResult,
+  type StaffStateSnapshot,
   type ToiletFlushedEvent,
   type TvAction,
   type TvState,
@@ -131,6 +144,7 @@ import {
   GiftSystem,
   InteractionSystem,
   ProjectileSystem,
+  StaffSystem,
   TvSystem,
 } from './systems/index.ts';
 
@@ -170,6 +184,7 @@ interface ManagedRoom extends Room {
   projectiles: ProjectileSystem;
   gifts: GiftSystem;
   bottle: BottleSystem;
+  staff: StaffSystem;
   drinkSpills: DrinkSpill[];
   finaleTriggeredAt: number | null;
 }
@@ -209,6 +224,7 @@ export interface RoomManagerOptions {
   onDrinkSpilled?: (roomCode: string, event: DrinkSpilledEvent) => void;
   onPlayerSlipped?: (roomCode: string, event: PlayerSlippedEvent) => void;
   onToiletFlushed?: (roomCode: string, event: ToiletFlushedEvent) => void;
+  onStaffState?: (roomCode: string, state: StaffStateSnapshot) => void;
   onFinale?: (roomCode: string, event: PartyFinaleEvent) => void;
   forcedKeyBalloonIndex?: number;
   now?: () => number;
@@ -269,6 +285,7 @@ export function toRoomSnapshot(room: ManagedRoom, serverTime: number): RoomSnaps
     floorSplats: room.projectiles.getFloorSplats(serverTime),
     drinkSpills: room.drinkSpills.filter((s) => s.expiresAt > serverTime),
     bottle: room.bottle.getState(),
+    staff: room.staff.getSnapshot(serverTime),
     finaleTriggeredAt: room.finaleTriggeredAt,
   };
 }
@@ -506,6 +523,7 @@ export class RoomManager {
       projectiles: new ProjectileSystem(),
       gifts: new GiftSystem(),
       bottle: new BottleSystem(),
+      staff: new StaffSystem(),
       drinkSpills: [],
       finaleTriggeredAt: null,
     };
@@ -869,14 +887,15 @@ export class RoomManager {
 
     player.seatId = null;
     player.isSitting = false;
+    const now = this.now();
     room.cake.releaseSliceHeldBy(playerId);
+    room.staff.onPlayerRemoved(playerId, now);
     room.interaction.clearPlayer(playerId);
     room.players.delete(playerId);
     room.inputQueues.delete(playerId);
     this.playerToSocket.delete(playerId);
     this.revokePlayerSession(playerId);
 
-    const now = this.now();
     room.dirty = true;
 
     this.options.onEvent?.(room.code, {
@@ -933,13 +952,14 @@ export class RoomManager {
     if (room.dj.clearCustomTrackIfHost(binding.playerId, this.now())) {
       this.options.onDjState?.(room.code, room.dj.getState());
     }
+    const now = this.now();
     room.cake.releaseSliceHeldBy(binding.playerId);
+    room.staff.onPlayerRemoved(binding.playerId, now);
     room.interaction.clearPlayer(binding.playerId);
     room.players.delete(binding.playerId);
     room.inputQueues.delete(binding.playerId);
     this.revokePlayerSession(binding.playerId);
 
-    const now = this.now();
     if (player) {
       this.options.onEvent?.(room.code, {
         type: 'player:left',
@@ -1684,6 +1704,7 @@ export class RoomManager {
       }
       player.velocity = { x: 0, y: 0 };
       player.animationState = 'idle';
+      room.staff.onPlayerStoodUp(player.id, now);
       room.dirty = true;
       const event = {
         roomCode: room.code,
@@ -1693,6 +1714,7 @@ export class RoomManager {
         facing: player.facing,
       };
       this.options.onSeatUpdated?.(room.code, event);
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
       this.pushImmediateSnapshot(room, now);
       return { ok: true, data: { seatId: null, position: event.position, facing: event.facing } };
     }
@@ -1732,6 +1754,7 @@ export class RoomManager {
     player.knockbackVelocity = { x: 0, y: 0 };
     player.slideVelocity = { x: 0, y: 0 };
     player.animationState = 'idle';
+    room.staff.onPlayerSeated(player, seat.id, now);
     room.dirty = true;
     const event = {
       roomCode: room.code,
@@ -1741,6 +1764,7 @@ export class RoomManager {
       facing: player.facing,
     };
     this.options.onSeatUpdated?.(room.code, event);
+    this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
     this.pushImmediateSnapshot(room, now);
     return { ok: true, data: { seatId: seat.id, position: event.position, facing: event.facing } };
   }
@@ -1852,6 +1876,7 @@ export class RoomManager {
         player.inventory.items.push(bottleItem);
       }
 
+      room.staff.syncPlayerDrink(player);
       room.interaction.markCooldown(player.id, `minibar_${action}`, now);
       room.interaction.recordEventId(eventId);
       room.dirty = true;
@@ -1962,6 +1987,236 @@ export class RoomManager {
     });
     this.pushImmediateSnapshot(room, now);
     return { ok: true, data: { action: 'spill_drink', spill } };
+  }
+
+  controlStaff(
+    socketId: string,
+    action: StaffAction,
+    eventId?: string,
+  ): RoomActionResult<StaffActionResult> {
+    const ctx = this.resolveActiveActor(socketId);
+    if (!ctx.ok) return ctx;
+    const { room, player } = ctx;
+    const now = this.now();
+
+    if (room.interaction.isDuplicateEvent(eventId)) {
+      return { ok: false, error: { code: 'ALREADY_DONE', message: 'Duplicate staff action ignored.' } };
+    }
+    const cdErr = room.interaction.checkCooldown(player.id, `staff_${action}`, COOLDOWN_STAFF_ACTION_MS, now);
+    if (cdErr) return { ok: false, error: cdErr };
+
+    if (action === 'request_drink') {
+      const drinksNpc = room.staff.getNpcByRole('drinks_waitress');
+      const nearNpc = Boolean(drinksNpc && isWithinRange(player.position, drinksNpc.position, INTERACTION_RANGE_WAITRESS));
+      if (!nearNpc && !isNearWaitressCorner(player.position) && !isNearMiniBar(player.position)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Walk near Mia (Drinks Waitress) or the Waitress Corner.' },
+        };
+      }
+      const existingIdx = player.inventory.items.findIndex(
+        (item) => item.itemType === ITEM_TYPE_DRINK_BOTTLE,
+      );
+      if (existingIdx === -1 && player.inventory.items.length >= player.inventory.maxSlots) {
+        return {
+          ok: false,
+          error: { code: 'INVALID_STATE', message: 'Your inventory is full.' },
+        };
+      }
+      const prevColor =
+        existingIdx >= 0 ? player.inventory.items[existingIdx].metadata?.color : undefined;
+      const prevIdx =
+        typeof prevColor === 'string'
+          ? (DRINK_BOTTLE_COLORS as readonly string[]).indexOf(prevColor)
+          : -1;
+      const nextColor =
+        DRINK_BOTTLE_COLORS[
+          prevIdx >= 0
+            ? (prevIdx + 1) % DRINK_BOTTLE_COLORS.length
+            : crypto.randomInt(0, DRINK_BOTTLE_COLORS.length)
+        ];
+      const bottleItem = {
+        id: `drink_${crypto.randomBytes(4).toString('hex')}`,
+        itemType: ITEM_TYPE_DRINK_BOTTLE,
+        category: 'prop' as const,
+        label: 'Drink Bottle',
+        quantity: 1,
+        metadata: { color: nextColor },
+      };
+      if (existingIdx >= 0) {
+        player.inventory.items[existingIdx] = bottleItem;
+      } else {
+        player.inventory.items.push(bottleItem);
+      }
+      room.staff.syncPlayerDrink(player);
+      room.staff.say('drinks_waitress', `Cheers, ${player.name}!`, now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: 'Drink served by Mia',
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action, bottleColor: nextColor, message: 'Drink served by Mia!' } };
+    }
+
+    if (action === 'request_snack') {
+      const snacksNpc = room.staff.getNpcByRole('snacks_waitress');
+      const nearNpc = Boolean(snacksNpc && isWithinRange(player.position, snacksNpc.position, INTERACTION_RANGE_WAITRESS));
+      if (!nearNpc && !isNearWaitressCorner(player.position)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Walk near Zoya (Snacks Waitress) or the Waitress Corner.' },
+        };
+      }
+      const existingIdx = player.inventory.items.findIndex(
+        (item) => item.itemType === ITEM_TYPE_SNACK,
+      );
+      if (existingIdx === -1 && player.inventory.items.length >= player.inventory.maxSlots) {
+        return {
+          ok: false,
+          error: { code: 'INVALID_STATE', message: 'Your inventory is full.' },
+        };
+      }
+      const picked = SNACK_CATALOG[crypto.randomInt(0, SNACK_CATALOG.length)];
+      const snackItem = {
+        id: `snack_${crypto.randomBytes(4).toString('hex')}`,
+        itemType: ITEM_TYPE_SNACK,
+        category: 'food' as const,
+        label: picked.label,
+        quantity: 1,
+        metadata: { snackKind: picked.id, color: picked.color },
+      };
+      if (existingIdx >= 0) {
+        player.inventory.items[existingIdx] = snackItem;
+      } else {
+        player.inventory.items.push(snackItem);
+      }
+      room.staff.say('snacks_waitress', `Enjoy the ${picked.shortLabel}!`, now);
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: picked.label,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action, snackKind: picked.id, snackLabel: picked.label } };
+    }
+
+    if (action === 'eat_snack') {
+      if (!hasSnack(player.inventory)) {
+        return { ok: false, error: { code: 'INVALID_STATE', message: 'You have no snack to eat.' } };
+      }
+      const idx = player.inventory.items.findIndex((item) => item.itemType === ITEM_TYPE_SNACK);
+      const removed = idx >= 0 ? player.inventory.items.splice(idx, 1)[0] : null;
+      const snackLabel = removed?.label ?? 'Snack';
+      player.statusEffects = player.statusEffects.filter((e) => e.effectType !== EFFECT_EATING_SNACK);
+      player.statusEffects.push({
+        id: `eat_snk_${now}`,
+        effectType: EFFECT_EATING_SNACK,
+        startedAt: now,
+        durationMs: EATING_SNACK_DURATION_MS,
+        metadata: {
+          snackKind: typeof removed?.metadata?.snackKind === 'string' ? removed.metadata.snackKind : 'samosa',
+          label: snackLabel,
+        },
+      });
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: snackLabel,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action, snackLabel, message: `Yum! Ate ${snackLabel}.` } };
+    }
+
+    if (action === 'dinner_accept') {
+      const res = room.staff.acceptDinner(player, now);
+      if (!res.ok) {
+        return { ok: false, error: { code: 'INVALID_STATE', message: res.message } };
+      }
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: 'Ordered dinner',
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action, message: res.message } };
+    }
+
+    if (action === 'dinner_decline') {
+      const res = room.staff.declineDinner(player, now);
+      if (!res.ok) {
+        return { ok: false, error: { code: 'INVALID_STATE', message: res.message } };
+      }
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action, message: res.message } };
+    }
+
+    if (action === 'eat_dinner') {
+      const finished = room.staff.markDinnerFinished(player.id, now);
+      if (!finished) {
+        return { ok: false, error: { code: 'INVALID_STATE', message: 'No dinner served at your seat yet.' } };
+      }
+      player.statusEffects = player.statusEffects.filter((e) => e.effectType !== EFFECT_EATING_DINNER);
+      player.statusEffects.push({
+        id: `eat_din_${now}`,
+        effectType: EFFECT_EATING_DINNER,
+        startedAt: now,
+        durationMs: EATING_DINNER_DURATION_MS,
+        metadata: { label: 'Warm Dinner' },
+      });
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: 'Enjoyed dinner',
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action, message: 'Delicious dinner!' } };
+    }
+
+    return { ok: false, error: { code: 'INVALID_PAYLOAD', message: 'Unknown staff action.' } };
   }
 
   useToilet(socketId: string, eventId?: string): RoomActionResult<ToiletFlushedEvent> {
@@ -2772,6 +3027,11 @@ export class RoomManager {
         anyChanged = true;
       } else if (bottleTick.expired) {
         this.options.onBottleState?.(room.code, room.bottle.getState());
+        anyChanged = true;
+      }
+
+      // Advance DJ & Waitress staff NPCs (patrols, dining table service, speech bubbles).
+      if (room.staff.tick(clampedDt, now, room.players, room.dj.getState().isPlaying)) {
         anyChanged = true;
       }
 

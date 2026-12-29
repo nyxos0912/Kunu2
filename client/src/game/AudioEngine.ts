@@ -27,6 +27,7 @@ export type SfxKind =
   | 'spill'
   | 'slip'
   | 'toilet_flush'
+  | 'eat'
   | 'finale';
 
 export interface AudioSettings {
@@ -724,6 +725,18 @@ export class AudioEngine {
         this.playNote(523.25, 0.14, 'triangle', 0.32, out);
         setTimeout(() => this.playNote(659.25, 0.14, 'triangle', 0.32, out), 90);
         setTimeout(() => this.playNote(1046.5, 0.34, 'sine', 0.38, out), 180);
+        break;
+      case 'eat':
+        // Playful cozy munch/crunch double-pop + satisfied warm chime
+        this.playNoiseBurst(0.06, 1750, 0.22, out);
+        this.playNote(360, 0.08, 'triangle', 0.2, out, 460);
+        setTimeout(() => {
+          this.playNoiseBurst(0.06, 1550, 0.2, out);
+          this.playNote(420, 0.09, 'triangle', 0.22, out, 560);
+        }, 145);
+        setTimeout(() => {
+          this.playNote(659.25, 0.18, 'sine', 0.24, out);
+        }, 290);
         break;
       case 'finale':
         [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {

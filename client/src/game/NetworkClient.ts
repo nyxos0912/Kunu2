@@ -39,6 +39,9 @@ import {
   type RoomSnapshot,
   type ServerToClientEvents,
   type SessionJoinedData,
+  type StaffAction,
+  type StaffActionResult,
+  type StaffStateSnapshot,
   type TvAction,
   type TvState,
   type Vec2,
@@ -96,6 +99,7 @@ export interface NetworkClientListeners {
   onDrinkSpilled?: (event: DrinkSpilledEvent) => void;
   onPlayerSlipped?: (event: PlayerSlippedEvent) => void;
   onToiletFlushed?: (event: ToiletFlushedEvent) => void;
+  onStaffState?: (state: StaffStateSnapshot) => void;
   onFinale?: (event: PartyFinaleEvent) => void;
 }
 
@@ -221,6 +225,7 @@ export class NetworkClient {
     this.socket.on('drink:spilled', (event) => this.listeners.onDrinkSpilled?.(event));
     this.socket.on('player:slipped', (event) => this.listeners.onPlayerSlipped?.(event));
     this.socket.on('toilet:flushed', (event) => this.listeners.onToiletFlushed?.(event));
+    this.socket.on('staff:state', (state) => this.listeners.onStaffState?.(state));
     this.socket.on('party:finale', (event) => this.listeners.onFinale?.(event));
 
     this.socket.on('server:pong', (payload) => {
@@ -482,6 +487,12 @@ export class NetworkClient {
   useToilet(): Promise<RoomActionResult<ToiletFlushedEvent>> {
     return this.emitAction((socket, cb) =>
       socket.emit('toilet:use', { eventId: makeEventId('wc') }, cb),
+    );
+  }
+
+  controlStaff(action: StaffAction): Promise<RoomActionResult<StaffActionResult>> {
+    return this.emitAction((socket, cb) =>
+      socket.emit('staff:control', { action, eventId: makeEventId('stf') }, cb),
     );
   }
 

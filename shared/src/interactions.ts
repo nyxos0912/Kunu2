@@ -8,14 +8,18 @@ import {
   INTERACTION_RANGE_MINIBAR,
   INTERACTION_RANGE_SEAT,
   INTERACTION_RANGE_TOILET,
+  INTERACTION_RANGE_WAITRESS_CORNER,
   INTERACTION_RANGE_WINDOW,
   ITEM_TYPE_CAKE_SLICE,
   ITEM_TYPE_DRINK_BOTTLE,
   ITEM_TYPE_FRESH_CAKE,
   ITEM_TYPE_GOLDEN_KEY,
+  ITEM_TYPE_SNACK,
   PARTY_EMOTES,
   PLAYABLE_BOUNDS,
+  SNACK_CATALOG,
   type PartyEmote,
+  type SnackKind,
 } from './constants.ts';
 import type {
   AmbianceState,
@@ -36,6 +40,7 @@ import {
   getBottleTableCenter,
   getMiniBarAnchor,
   getToiletAnchor,
+  getWaitressCornerAnchor,
   type PartyZoneId,
 } from './world.ts';
 
@@ -316,6 +321,14 @@ export function isNearMiniBar(position: Vec2): boolean {
   return isWithinRange(position, getMiniBarAnchor(), INTERACTION_RANGE_MINIBAR);
 }
 
+export function isNearWaitressCorner(position: Vec2): boolean {
+  return isWithinRange(position, getWaitressCornerAnchor(), INTERACTION_RANGE_WAITRESS_CORNER);
+}
+
+export function isBanquetSeatId(seatId: string | null | undefined): boolean {
+  return Boolean(seatId && seatId.startsWith('chair_'));
+}
+
 export function isNearToilet(position: Vec2): boolean {
   return isWithinRange(position, getToiletAnchor(), INTERACTION_RANGE_TOILET);
 }
@@ -327,6 +340,25 @@ export function hasDrinkBottle(inventory: PlayerInventory): boolean {
 export function getDrinkBottleColor(inventory: PlayerInventory): string {
   const item = inventory.items.find((entry) => entry.itemType === ITEM_TYPE_DRINK_BOTTLE);
   return typeof item?.metadata?.color === 'string' ? item.metadata.color : '#f2a65a';
+}
+
+export function hasSnack(inventory: PlayerInventory): boolean {
+  return inventory.items.some((item) => item.itemType === ITEM_TYPE_SNACK);
+}
+
+export function getHeldSnackInfo(
+  inventory: PlayerInventory,
+): { kind: SnackKind; label: string; shortLabel: string; color: string } | null {
+  const item = inventory.items.find((entry) => entry.itemType === ITEM_TYPE_SNACK);
+  if (!item) return null;
+  const rawKind = item.metadata?.snackKind;
+  const matched = SNACK_CATALOG.find((s) => s.id === rawKind) ?? SNACK_CATALOG[0];
+  return {
+    kind: matched.id,
+    label: matched.label,
+    shortLabel: matched.shortLabel,
+    color: matched.color,
+  };
 }
 
 export function isPointInDrinkSpill(
@@ -639,6 +671,33 @@ export function getTableDrinkSpotForSeat(
   }
 
   return null;
+}
+
+/**
+ * Returns the banquet table surface coordinates for serving a dinner plate
+ * alongside the seated guest's bar drink (if they have one).
+ */
+export function getTableDinnerSpotForSeat(
+  seatId: string | null | undefined,
+): { plate: Vec2; drink: Vec2; sortY: number } | null {
+  if (!seatId || !isBanquetSeatId(seatId)) return null;
+  const banquet = PARTY_ROOM_WORLD.furniture.find((item) => item.id === 'banquet_table_main');
+  if (!banquet) return null;
+  const sortY = banquet.sortY + 2;
+  const map: Record<string, { plate: Vec2; drink: Vec2 }> = {
+    chair_n_1_seat: { plate: { x: 635, y: 234 }, drink: { x: 653, y: 233 } },
+    chair_n_2_seat: { plate: { x: 743, y: 234 }, drink: { x: 761, y: 233 } },
+    chair_n_3_seat: { plate: { x: 855, y: 234 }, drink: { x: 873, y: 233 } },
+    chair_n_4_seat: { plate: { x: 965, y: 234 }, drink: { x: 983, y: 233 } },
+    chair_s_1_seat: { plate: { x: 635, y: 277 }, drink: { x: 653, y: 276 } },
+    chair_s_2_seat: { plate: { x: 743, y: 277 }, drink: { x: 761, y: 276 } },
+    chair_s_3_seat: { plate: { x: 855, y: 277 }, drink: { x: 873, y: 276 } },
+    chair_s_4_seat: { plate: { x: 965, y: 277 }, drink: { x: 983, y: 276 } },
+    chair_w_1_seat: { plate: { x: 602, y: 263 }, drink: { x: 600, y: 247 } },
+    chair_e_1_seat: { plate: { x: 998, y: 263 }, drink: { x: 1000, y: 247 } },
+  };
+  const entry = map[seatId];
+  return entry ? { ...entry, sortY } : null;
 }
 
 export const COZY_CHAT_LINES: readonly string[] = [

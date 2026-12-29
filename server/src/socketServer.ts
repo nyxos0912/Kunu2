@@ -26,6 +26,7 @@ import {
   playerInputSchema,
   reconnectRoomPayloadSchema,
   seatTogglePayloadSchema,
+  staffControlPayloadSchema,
   toiletUsePayloadSchema,
   tvControlPayloadSchema,
   type ClientToServerEvents,
@@ -176,6 +177,9 @@ export function attachGameSocketServer(
     },
     onToiletFlushed: (roomCode, event) => {
       io.to(roomCode).emit('toilet:flushed', event);
+    },
+    onStaffState: (roomCode, state) => {
+      io.to(roomCode).emit('staff:state', state);
     },
     onFinale: (roomCode, event) => {
       io.to(roomCode).emit('party:finale', event);
@@ -610,6 +614,19 @@ export function attachGameSocketServer(
         return;
       }
       safeAck(callback, roomManager.useToilet(socket.id, parsed.data.eventId));
+    });
+
+    socket.on('staff:control', (rawPayload, callback) => {
+      if (!checkActionRate(callback)) return;
+      const parsed = staffControlPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        safeAck(callback, {
+          ok: false,
+          error: { code: 'INVALID_PAYLOAD', message: 'Invalid staff request.' },
+        });
+        return;
+      }
+      safeAck(callback, roomManager.controlStaff(socket.id, parsed.data.action, parsed.data.eventId));
     });
 
     socket.on('client:ping', (rawPayload) => {
