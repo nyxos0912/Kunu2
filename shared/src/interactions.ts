@@ -1,12 +1,16 @@
 import {
   FIREPLACE_WARMTH_INNER_RADIUS,
   FIREPLACE_WARMTH_OUTER_RADIUS,
+  INTERACTION_RANGE_BOTTLE,
   INTERACTION_RANGE_CANDLES,
   INTERACTION_RANGE_FIREPLACE,
   INTERACTION_RANGE_FRIDGE,
+  INTERACTION_RANGE_MINIBAR,
   INTERACTION_RANGE_SEAT,
+  INTERACTION_RANGE_TOILET,
   INTERACTION_RANGE_WINDOW,
   ITEM_TYPE_CAKE_SLICE,
+  ITEM_TYPE_DRINK_BOTTLE,
   ITEM_TYPE_FRESH_CAKE,
   ITEM_TYPE_GOLDEN_KEY,
   PARTY_EMOTES,
@@ -18,13 +22,22 @@ import type {
   BalloonPublic,
   CakeStateSnapshot,
   CandleTargetId,
+  DrinkSpill,
   FacingDirection,
   LightingMode,
   PlayerInventory,
   PlayerSnapshot,
   Vec2,
 } from './types.ts';
-import { PARTY_ROOM_WORLD, PARTY_ZONES, type PartyZoneId } from './world.ts';
+import {
+  BOTTLE_LOUNGE_SEAT_IDS,
+  PARTY_ROOM_WORLD,
+  PARTY_ZONES,
+  getBottleTableCenter,
+  getMiniBarAnchor,
+  getToiletAnchor,
+  type PartyZoneId,
+} from './world.ts';
 
 export function distanceBetween(a: Vec2, b: Vec2): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -288,8 +301,46 @@ export function isNearFridge(position: Vec2): boolean {
   return isWithinRange(position, getFridgeAnchor(), INTERACTION_RANGE_FRIDGE);
 }
 
+export function isNearBottleTable(position: Vec2, seatId?: string | null): boolean {
+  if (seatId && (BOTTLE_LOUNGE_SEAT_IDS as readonly string[]).includes(seatId)) {
+    return true;
+  }
+  return isWithinRange(position, getBottleTableCenter(), INTERACTION_RANGE_BOTTLE);
+}
+
 export function hasFreshCake(inventory: PlayerInventory): boolean {
   return inventory.items.some((item) => item.itemType === ITEM_TYPE_FRESH_CAKE);
+}
+
+export function isNearMiniBar(position: Vec2): boolean {
+  return isWithinRange(position, getMiniBarAnchor(), INTERACTION_RANGE_MINIBAR);
+}
+
+export function isNearToilet(position: Vec2): boolean {
+  return isWithinRange(position, getToiletAnchor(), INTERACTION_RANGE_TOILET);
+}
+
+export function hasDrinkBottle(inventory: PlayerInventory): boolean {
+  return inventory.items.some((item) => item.itemType === ITEM_TYPE_DRINK_BOTTLE);
+}
+
+export function getDrinkBottleColor(inventory: PlayerInventory): string {
+  const item = inventory.items.find((entry) => entry.itemType === ITEM_TYPE_DRINK_BOTTLE);
+  return typeof item?.metadata?.color === 'string' ? item.metadata.color : '#f2a65a';
+}
+
+export function isPointInDrinkSpill(
+  position: Vec2,
+  spills: readonly DrinkSpill[],
+  margin: number = 2,
+): DrinkSpill | null {
+  for (let i = spills.length - 1; i >= 0; i--) {
+    const spill = spills[i];
+    if (distanceBetween(position, spill.position) <= spill.radius + margin) {
+      return spill;
+    }
+  }
+  return null;
 }
 
 /**
@@ -387,6 +438,46 @@ export function getRoomSeats(): readonly RoomSeat[] {
           },
         );
         break;
+      case 'tv_sofa_north':
+        seats.push({
+          id: `${prop.id}_seat`,
+          propId: prop.id,
+          label: 'Sofa',
+          position: { x: cx, y: y + 42 },
+          exitPosition: { x: cx, y: y - 18 },
+          facing: 'down',
+        });
+        break;
+      case 'tv_sofa_south':
+        seats.push({
+          id: `${prop.id}_seat`,
+          propId: prop.id,
+          label: 'Sofa',
+          position: { x: cx, y: y + 34 },
+          exitPosition: { x: cx, y: y + height + 20 },
+          facing: 'up',
+        });
+        break;
+      case 'tv_sofa_west':
+        seats.push({
+          id: `${prop.id}_seat`,
+          propId: prop.id,
+          label: 'Sofa',
+          position: { x: x + 32, y: y + 40 },
+          exitPosition: { x: x - 22, y: y + 40 },
+          facing: 'right',
+        });
+        break;
+      case 'tv_sofa_east':
+        seats.push({
+          id: `${prop.id}_seat`,
+          propId: prop.id,
+          label: 'Sofa',
+          position: { x: x + 26, y: y + 40 },
+          exitPosition: { x: x + width + 20, y: y + 40 },
+          facing: 'left',
+        });
+        break;
       case 'loveseat_east':
         seats.push(
           {
@@ -480,3 +571,104 @@ export function findNearestSeat(
   }
   return bestOpen;
 }
+
+export interface TableDrinkSpot {
+  tableId: string;
+  position: Vec2;
+  sortY: number;
+}
+
+/**
+ * Returns the empty table surface coordinate directly in front of a seated player
+ * so held drink bottles are automatically placed on the table when sitting down
+ * and picked right back up into the player's hand when standing.
+ * Returns null for standalone seats (e.g. loveseat or entry bench) with no table.
+ */
+export function getTableDrinkSpotForSeat(
+  seatId: string | null | undefined,
+): TableDrinkSpot | null {
+  if (!seatId) return null;
+
+  const banquet = PARTY_ROOM_WORLD.furniture.find((item) => item.id === 'banquet_table_main');
+  if (banquet) {
+    const sortY = banquet.sortY + 1;
+    const chairMap: Record<string, Vec2> = {
+      chair_n_1_seat: { x: 635, y: 233 },
+      chair_n_2_seat: { x: 743, y: 233 },
+      chair_n_3_seat: { x: 855, y: 233 },
+      chair_n_4_seat: { x: 965, y: 233 },
+      chair_s_1_seat: { x: 635, y: 277 },
+      chair_s_2_seat: { x: 743, y: 277 },
+      chair_s_3_seat: { x: 855, y: 277 },
+      chair_s_4_seat: { x: 965, y: 277 },
+      chair_w_1_seat: { x: 598, y: 263 },
+      chair_e_1_seat: { x: 1002, y: 263 },
+    };
+    const pos = chairMap[seatId];
+    if (pos) {
+      return { tableId: banquet.id, position: pos, sortY };
+    }
+  }
+
+  const coffee = PARTY_ROOM_WORLD.furniture.find((item) => item.id === 'coffee_table_west');
+  if (coffee) {
+    const sortY = coffee.sortY + 1;
+    const sofaMap: Record<string, Vec2> = {
+      tv_sofa_north_seat: { x: 186, y: 580 },
+      tv_sofa_south_seat: { x: 254, y: 604 },
+      tv_sofa_west_seat: { x: 182, y: 603 },
+      tv_sofa_east_seat: { x: 258, y: 580 },
+    };
+    const pos = sofaMap[seatId];
+    if (pos) {
+      return { tableId: coffee.id, position: pos, sortY };
+    }
+  }
+
+  const bistro = PARTY_ROOM_WORLD.furniture.find((item) => item.id === 'round_table_sw');
+  if (bistro) {
+    const sortY = bistro.sortY + 1;
+    const bistroMap: Record<string, Vec2> = {
+      bistro_chair_sw_l_seat: { x: 420, y: 806 },
+      bistro_chair_sw_r_seat: { x: 446, y: 806 },
+    };
+    const pos = bistroMap[seatId];
+    if (pos) {
+      return { tableId: bistro.id, position: pos, sortY };
+    }
+  }
+
+  return null;
+}
+
+export const COZY_CHAT_LINES: readonly string[] = [
+  'Nice party!',
+  'Good arrangements!',
+  'Love the vibe!',
+  'Great music!',
+  'Amazing cake!',
+  'So cozy here!',
+  'Best birthday ever!',
+  'Cool lights!',
+  'Cheers!',
+  'Awesome hangout!',
+  'Good snacks!',
+  'Nice decor!',
+  'What a night!',
+  'Good times!',
+  'Totally fun!',
+  'Love this room!',
+  'Great playlist!',
+  'Super comfy!',
+] as const;
+
+export function getSeatChatGroupKey(seatId: string | null | undefined): string | null {
+  if (!seatId) return null;
+  if (seatId.startsWith('loveseat_east_mid_')) return 'loveseat_east_mid';
+  if ((BOTTLE_LOUNGE_SEAT_IDS as readonly string[]).includes(seatId)) return 'coffee_table_west';
+  if (seatId.startsWith('bistro_chair_sw_')) return 'round_table_sw';
+  if (seatId.startsWith('entry_bench_s_')) return 'entry_bench_s';
+  if (seatId.startsWith('chair_')) return 'banquet_table_main';
+  return null;
+}
+

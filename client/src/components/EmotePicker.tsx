@@ -11,6 +11,7 @@ const SECTION_STYLE: Record<EmoteCategory, string> = {
   quick: 'border-[#5a3c29] bg-[#332118] text-[#fff2dc] hover:border-[#f2c14e] hover:bg-[#493022]',
   dance: 'border-[#b8863d]/70 bg-[#3d2914] text-[#fff1c7] hover:border-[#ffe082] hover:bg-[#523719]',
   action: 'border-[#b8863d]/70 bg-[#3d2914] text-[#fff1c7] hover:border-[#ffe082] hover:bg-[#523719]',
+  tease: 'border-[#e06a6a]/85 bg-[#451d20] text-[#ffe8e8] hover:border-[#ff9a9e] hover:bg-[#5c262a]',
   couple: 'border-[#c46b94]/80 bg-[#3e1d2f] text-[#ffe8f2] hover:border-[#ff9ec7] hover:bg-[#542740]',
   group: 'border-[#529cb8]/80 bg-[#17303f] text-[#e6f8ff] hover:border-[#85dcff] hover:bg-[#214559]',
 };

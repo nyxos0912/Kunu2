@@ -302,7 +302,8 @@ describe('Movement normalization and collision system', () => {
     );
   });
 
-  it('keeps all 4 spawn points clear of walls and furniture colliders', () => {
+  it('keeps all spawn points clear of walls and furniture colliders', () => {
+    expect(PARTY_ROOM_WORLD.spawnPoints.length).toBeGreaterThanOrEqual(MAX_FRIENDS_PER_ROOM + 1);
     for (const spawn of PARTY_ROOM_WORLD.spawnPoints) {
       const clamped = stepPlayerMovement(spawn, 'down', 0, 0, 0);
       expect(clamped.position.x).toBeCloseTo(spawn.x, 2);
@@ -323,8 +324,8 @@ describe('Movement normalization and collision system', () => {
     expect(dist).toBeGreaterThanOrEqual(PLAYER_COLLIDER_RADIUS * 2 - 0.1);
   });
 
-  it('supports unlimited friends alongside 1 birthday boy', () => {
-    expect(MAX_FRIENDS_PER_ROOM).toBeGreaterThan(3);
+  it('enforces max 10 friends constant alongside 1 birthday boy', () => {
+    expect(MAX_FRIENDS_PER_ROOM).toBe(10);
   });
 
   it('defines in-code APP_CONFIG defaults for Render and the /kunu Birthday Boy route', () => {

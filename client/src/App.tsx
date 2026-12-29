@@ -3,6 +3,7 @@ import {
   Armchair,
   CakeSlice,
   Crown,
+  Droplets,
   Flame,
   Minimize2,
   Moon,
@@ -17,6 +18,7 @@ import {
   Sun,
   Target,
   Wind,
+  Wine,
   X,
 } from 'lucide-react';
 import {
@@ -379,6 +381,26 @@ export function App() {
     void controllerRef.current?.toggleSeat(seatId);
   }, []);
 
+  const handleSpinBottle = useCallback(() => {
+    void controllerRef.current?.spinBottle();
+  }, []);
+
+  const handleTakeDrink = useCallback(() => {
+    void controllerRef.current?.takeDrink();
+  }, []);
+
+  const handleTakeSmoke = useCallback(() => {
+    void controllerRef.current?.takeSmoke();
+  }, []);
+
+  const handleSpillDrink = useCallback(() => {
+    void controllerRef.current?.spillDrink();
+  }, []);
+
+  const handleUseToilet = useCallback(() => {
+    void controllerRef.current?.useToilet();
+  }, []);
+
   const handleSendEmote = useCallback((emote: PartyEmote, groupId?: string) => {
     void controllerRef.current?.sendEmote(emote, groupId);
   }, []);
@@ -600,6 +622,10 @@ export function App() {
               eligibility.hasSlice ||
               eligibility.isSitting ||
               eligibility.nearSeat ||
+              eligibility.nearBottleTable ||
+              eligibility.nearMiniBar ||
+              eligibility.nearToilet ||
+              eligibility.hasDrinkBottle ||
               eligibility.nearWindowIndex !== null ||
               eligibility.nearFireplace ||
               eligibility.nearCandleTarget !== null) && (
@@ -668,9 +694,6 @@ export function App() {
                   >
                     <CakeSlice className="h-4 w-4" aria-hidden="true" />
                     <span>Put Cake on Table</span>
-                    <span className="ml-0.5 rounded bg-black/30 px-1 py-0.5 font-mono text-[10px]">
-                      E
-                    </span>
                   </button>
                 )}
 
@@ -693,9 +716,6 @@ export function App() {
                   >
                     <Target className="h-4 w-4" aria-hidden="true" />
                     <span>{eligibility.hasFreshCake ? 'Throw Cake' : 'Throw Slice'}</span>
-                    <span className="ml-0.5 rounded bg-black/30 px-1 py-0.5 font-mono text-[10px]">
-                      Click
-                    </span>
                   </button>
                 )}
 
@@ -712,9 +732,78 @@ export function App() {
                         ? 'Stand Up'
                         : `Sit on ${eligibility.nearSeat?.label ?? 'Seat'}`}
                     </span>
-                    <span className="ml-0.5 rounded bg-black/30 px-1 py-0.5 font-mono text-[10px]">
-                      E
+                  </button>
+                )}
+
+                {eligibility.nearBottleTable && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-spin-bottle"
+                    disabled={eligibility.isBottleSpinning}
+                    onClick={handleSpinBottle}
+                    className={`rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 px-3.5 text-xs font-bold shadow-lg transition-transform ${
+                      eligibility.isBottleSpinning
+                        ? 'cursor-not-allowed border-[#b89b5e]/70 bg-[#3a2d18]/90 text-[#e6d5b3] opacity-80'
+                        : 'border-[#ffe082] bg-[#5c3d12]/95 text-[#fff4cc] hover:scale-105 active:scale-95'
+                    }`}
+                  >
+                    <RotateCw
+                      className={`h-4 w-4 ${eligibility.isBottleSpinning ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>{eligibility.isBottleSpinning ? 'Spinning...' : 'Spin Bottle'}</span>
+                  </button>
+                )}
+
+                {eligibility.nearMiniBar && (
+                  <div
+                    data-testid="desktop-minibar-bar"
+                    className="rpg-panel pointer-events-auto flex items-center gap-1.5 rounded-xl border border-[#8f6142]/90 bg-[#21140f]/92 px-2.5 py-2 backdrop-blur-sm"
+                  >
+                    <button
+                      type="button"
+                      data-testid="desktop-btn-take-drink"
+                      onClick={handleTakeDrink}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#f2a65a]/85 bg-[#543214] px-2.5 text-xs font-semibold text-[#fff0d4] transition-colors hover:border-[#ffe0a3]"
+                    >
+                      <Wine className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{eligibility.hasDrinkBottle ? 'New Drink' : 'Get Drink'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="desktop-btn-take-smoke"
+                      onClick={handleTakeSmoke}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#cbd5e1]/70 bg-[#2c2f36] px-2.5 text-xs font-semibold text-[#f1f5f9] transition-colors hover:border-white"
+                    >
+                      <Wind className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{eligibility.isSmoking ? 'Fresh Smoke' : 'Smoke'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {eligibility.hasDrinkBottle && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-spill-drink"
+                    onClick={handleSpillDrink}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#7fd4f5] bg-[#164259]/95 px-3.5 text-xs font-bold text-[#e6f9ff] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <Droplets className="h-4 w-4" aria-hidden="true" />
+                    <span>Spill</span>
+                  </button>
+                )}
+
+                {eligibility.nearToilet && (
+                  <button
+                    type="button"
+                    data-testid="desktop-btn-use-toilet"
+                    onClick={handleUseToilet}
+                    className="rpg-panel pointer-events-auto inline-flex h-10 items-center gap-2 rounded-xl border-2 border-[#9ce2f2] bg-[#1f5568]/95 px-3.5 text-xs font-bold text-[#eafaff] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <span className="text-sm leading-none" aria-hidden="true">
+                      🚽
                     </span>
+                    <span>Use Toilet</span>
                   </button>
                 )}
 
@@ -735,9 +824,6 @@ export function App() {
                     >
                       <Refrigerator className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{eligibility.fridgeIsOpen ? 'Close Fridge' : 'Open Fridge'}</span>
-                      <span className="ml-0.5 rounded bg-black/30 px-1 py-0.5 font-mono text-[10px]">
-                        E
-                      </span>
                     </button>
                     {eligibility.canTakeFridgeCake && (
                       <button
@@ -800,9 +886,6 @@ export function App() {
                       <Sun className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Room On</span>
                     </button>
-                    <span className="ml-1 rounded bg-[#362218] px-1.5 py-0.5 font-mono text-[10px] text-[#bfa692]">
-                      L
-                    </span>
                   </div>
                 )}
 
@@ -838,11 +921,6 @@ export function App() {
                         >
                           <span>{eligibility.allWindowsClosed ? 'Open All' : 'Close All'}</span>
                         </button>
-                        {!eligibility.nearFireplace && eligibility.nearCandleTarget !== 'banquet' && (
-                          <span className="rounded bg-[#362218] px-1.5 py-0.5 font-mono text-[10px] text-[#bfa692]">
-                            E
-                          </span>
-                        )}
                       </>
                     )}
 
@@ -859,9 +937,6 @@ export function App() {
                       >
                         <Flame className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{eligibility.fireplaceLit ? 'Put Out Fire' : 'Light Fire'}</span>
-                        <span className="ml-0.5 rounded bg-black/30 px-1 py-0.5 font-mono text-[10px]">
-                          E
-                        </span>
                       </button>
                     )}
 
@@ -883,13 +958,6 @@ export function App() {
                         )}
                         <span>
                           {eligibility.isNearestCandleLit ? 'Blow Candles' : 'Light Candles'}
-                        </span>
-                        <span className="ml-0.5 rounded bg-black/30 px-1 py-0.5 font-mono text-[10px]">
-                          {eligibility.nearCandleTarget === 'cake' ||
-                          eligibility.nearFireplace ||
-                          eligibility.nearWindowIndex !== null
-                            ? 'C'
-                            : 'E'}
                         </span>
                       </button>
                     )}
@@ -928,6 +996,11 @@ export function App() {
               onSendEmote={handleSendEmote}
               onCancelDance={handleCancelDance}
               onToggleSeat={handleToggleSeat}
+              onSpinBottle={handleSpinBottle}
+              onTakeDrink={handleTakeDrink}
+              onTakeSmoke={handleTakeSmoke}
+              onSpillDrink={handleSpillDrink}
+              onUseToilet={handleUseToilet}
               activeDance={activeDance}
               joinableDance={joinableDance}
             />

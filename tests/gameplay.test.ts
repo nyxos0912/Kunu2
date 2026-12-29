@@ -5,21 +5,26 @@ import {
   CAKE_SLICE_COUNT,
   CAKE_STUN_DURATION_MS,
   COOLDOWN_EMOTE_MS,
+  COOLDOWN_SLAP_MS,
   COOLDOWN_THROW_MS,
   DJ_TRACKS,
   EFFECT_CAKE_FED,
   EFFECT_CAKE_HIT,
   EFFECT_CAKE_SMEARED,
   EFFECT_CAKE_STUNNED,
+  EMOTE_META,
   FIREPLACE_WARMTH_INNER_RADIUS,
   FIREPLACE_WARMTH_OUTER_RADIUS,
   FRIDGE_CHILL_DELAY_MS,
+  INTERACTION_RANGE_SLAP,
   ITEM_TYPE_CAKE_SLICE,
   ITEM_TYPE_FRESH_CAKE,
   ITEM_TYPE_GOLDEN_KEY,
+  PARTY_EMOTES,
   PARTY_ZONES,
   PLAYABLE_BOUNDS,
   PLAYER_COLLIDER_RADIUS,
+  SLAP_SOUND_URL,
   getBanquetCandleAnchors,
   getEffectiveChillIntensity,
   getFireplaceAnchor,
@@ -983,5 +988,85 @@ describe('Birthday Party Room v0.2/v0.3/v1.0 gameplay systems', () => {
     // Unlit fireplace provides no warmth anywhere
     expect(getFireplaceWarmthAt(nearPos, false)).toBe(0);
     expect(getEffectiveChillIntensity(1, nearPos, false)).toBe(1);
+  });
+
+  it('supports teasing slap emote with proximity check and 20s per-target cooldown', () => {
+    expect(PARTY_EMOTES).toContain('slap');
+    expect(EMOTE_META.slap.category).toBe('tease');
+    expect(COOLDOWN_SLAP_MS).toBe(20_000);
+    expect(SLAP_SOUND_URL).toBe('/assets/aistudio/freesound_community-hard-slap-46388_4cb085b8.mp3');
+
+    let clock = 8_000_000;
+    const broadcasts: Array<{ playerId: string; targetPlayerId?: string; targetName?: string; emote: string }> = [];
+    const manager = createManager({
+      now: () => clock,
+      onEmote: (_code, evt) =>
+        broadcasts.push({
+          playerId: evt.playerId,
+          targetPlayerId: evt.targetPlayerId,
+          targetName: evt.targetName,
+          emote: evt.emote,
+        }),
+    });
+
+    const p1 = manager.createRoom('s-p1', 'Aarav', 'friend');
+    if (!p1.ok) throw new Error('create failed');
+    const code = p1.data.roomCode;
+    const p2 = manager.joinRoom('s-p2', code, 'Kunnu', 'birthday_boy');
+    if (!p2.ok) throw new Error('join p2 failed');
+    const p3 = manager.joinRoom('s-p3', code, 'Riya', 'friend');
+    if (!p3.ok) throw new Error('join p3 failed');
+
+    // Out of range -> rejected
+    placePlayer(manager, code, p1.data.playerId, 400, 600);
+    placePlayer(manager, code, p2.data.playerId, 400 + INTERACTION_RANGE_SLAP + 80, 600);
+    placePlayer(manager, code, p3.data.playerId, 1100, 600);
+    const tooFar = manager.sendEmote('s-p1', 'slap', 'slap-far');
+    expect(tooFar.ok).toBe(false);
+    if (!tooFar.ok) expect(tooFar.error.code).toBe('OUT_OF_RANGE');
+
+    // Move next to Kunnu -> slap succeeds and broadcasts target metadata
+    placePlayer(manager, code, p2.data.playerId, 460, 600);
+    const first = manager.sendEmote('s-p1', 'slap', 'slap-1');
+    expect(first.ok).toBe(true);
+    if (first.ok) {
+      expect(first.data.targetPlayerId).toBe(p2.data.playerId);
+      expect(first.data.targetName).toBe('Kunnu');
+    }
+    expect(broadcasts).toHaveLength(1);
+    expect(broadcasts[0]).toMatchObject({
+      playerId: p1.data.playerId,
+      targetPlayerId: p2.data.playerId,
+      targetName: 'Kunnu',
+      emote: 'slap',
+    });
+
+    // Slapping Kunnu again within 20s is blocked with cooldown message mentioning remaining seconds
+    clock += 5_000;
+    const blocked = manager.sendEmote('s-p1', 'slap', 'slap-2', undefined, p2.data.playerId);
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error.code).toBe('COOLDOWN');
+      expect(blocked.error.message).toContain('15s');
+    }
+
+    // Slapping a DIFFERENT player (Riya) is allowed once regular emote cooldown passed
+    placePlayer(manager, code, p3.data.playerId, 455, 625);
+    const otherTarget = manager.sendEmote('s-p1', 'slap', 'slap-3', undefined, p3.data.playerId);
+    expect(otherTarget.ok).toBe(true);
+    if (otherTarget.ok) {
+      expect(otherTarget.data.targetPlayerId).toBe(p3.data.playerId);
+    }
+
+    // Just before 20s elapsed -> still blocked for Kunnu
+    clock += 14_999; // 19,999ms since slap-1
+    const almostReady = manager.sendEmote('s-p1', 'slap', 'slap-4', undefined, p2.data.playerId);
+    expect(almostReady.ok).toBe(false);
+
+    // At 20s elapsed -> slapping Kunnu is allowed again
+    clock += 1; // 20,000ms since slap-1
+    const readyAgain = manager.sendEmote('s-p1', 'slap', 'slap-5', undefined, p2.data.playerId);
+    expect(readyAgain.ok).toBe(true);
+    expect(readyAgain.ok && readyAgain.data.targetPlayerId).toBe(p2.data.playerId);
   });
 });

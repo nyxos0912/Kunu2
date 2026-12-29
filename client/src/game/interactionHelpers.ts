@@ -1,22 +1,23 @@
 import {
+  EFFECT_SMOKING,
   INTERACTION_RANGE_BALLOON,
   INTERACTION_RANGE_PLAYER,
   INTERACTION_RANGE_SLAP,
-  PARTY_ZONES,
   findNearestCandleTarget,
   findNearestOtherPlayer,
   findNearestSeat,
   findNearestUnpoppedBalloon,
   findNearestWindowIndex,
-  getFireplaceAnchor,
-  getFridgeAnchor,
   getHeldSliceId,
-  getWindowAnchor,
+  hasDrinkBottle,
   hasFreshCake,
   hasGoldenKey,
   isCakeTableOccupied,
+  isNearBottleTable,
   isNearFireplace,
   isNearFridge,
+  isNearMiniBar,
+  isNearToilet,
   isNearZone,
   type BalloonPublic,
   type CakeProjectileKind,
@@ -45,7 +46,13 @@ export interface InteractionEligibility {
   cakeTableOccupied: boolean;
   isSitting: boolean;
   nearSeat: RoomSeat | null;
-  nearSofa: boolean;
+  nearBottleTable: boolean;
+  canSpinBottle: boolean;
+  isBottleSpinning: boolean;
+  nearMiniBar: boolean;
+  nearToilet: boolean;
+  hasDrinkBottle: boolean;
+  isSmoking: boolean;
   heldThrowKind: CakeProjectileKind;
   nearestBalloon: BalloonPublic | null;
   nearCake: boolean;
@@ -91,7 +98,13 @@ export function computeInteractionEligibility(
     cakeTableOccupied: false,
     isSitting: false,
     nearSeat: null,
-    nearSofa: false,
+    nearBottleTable: false,
+    canSpinBottle: false,
+    isBottleSpinning: false,
+    nearMiniBar: false,
+    nearToilet: false,
+    hasDrinkBottle: false,
+    isSmoking: false,
     heldThrowKind: 'cake_ball',
     nearestBalloon: null,
     nearCake: false,
@@ -182,11 +195,13 @@ export function computeInteractionEligibility(
     }
   }
   const nearSeat = isSitting ? null : findNearestSeat(pos, occupiedSeatIds);
-  const nearSofa = Boolean(
-    (local.seatId && local.seatId.startsWith('sofa_west_main')) ||
-      (nearSeat && nearSeat.propId === 'sofa_west_main') ||
-      Math.hypot(pos.x - 202, pos.y - 532) <= 135,
-  );
+  const nearBottleTable = isNearBottleTable(pos, local.seatId);
+  const isBottleSpinning = Boolean(snapshot.bottle?.isSpinning);
+  const canSpinBottle = nearBottleTable && !isBottleSpinning;
+  const nearMiniBar = isNearMiniBar(pos);
+  const nearToilet = isNearToilet(pos);
+  const playerHasDrinkBottle = hasDrinkBottle(local.inventory);
+  const isSmoking = local.statusEffects.some((e) => e.effectType === EFFECT_SMOKING);
   const heldThrowKind: CakeProjectileKind = playerHasFreshCake
     ? 'whole_cake'
     : hasSlice
@@ -218,75 +233,7 @@ export function computeInteractionEligibility(
   );
   const canSlap = slapTarget !== null;
 
-  let desktopPrompt: WorldPromptOverlay | null = null;
-  if (canPlaceFreshCake) {
-    desktopPrompt = { position: PARTY_ZONES.cake_area.center, keyLabel: 'E', actionLabel: 'Put Cake on Table' };
-  } else if (canUnlockCake) {
-    desktopPrompt = { position: PARTY_ZONES.cake_area.center, keyLabel: 'E', actionLabel: 'Unlock Cake' };
-  } else if (canCutCake) {
-    desktopPrompt = { position: PARTY_ZONES.cake_area.center, keyLabel: 'E', actionLabel: 'Cut Cake' };
-  } else if (canTakeSlice) {
-    desktopPrompt = { position: PARTY_ZONES.cake_area.center, keyLabel: 'E', actionLabel: 'Take Slice' };
-  } else if (canSmear && smearTarget) {
-    desktopPrompt = { position: smearTarget.position, keyLabel: 'E', actionLabel: `Smear ${smearTarget.name}` };
-  } else if (canFeed && feedTarget) {
-    desktopPrompt = { position: feedTarget.position, keyLabel: 'E', actionLabel: `Feed ${feedTarget.name}` };
-  } else if (nearestBalloon) {
-    desktopPrompt = { position: nearestBalloon.position, keyLabel: 'E', actionLabel: 'Pop Balloon' };
-  } else if (nearDj) {
-    desktopPrompt = { position: PARTY_ZONES.dj_corner.center, keyLabel: 'E', actionLabel: 'DJ Booth' };
-  } else if (nearTv) {
-    desktopPrompt = { position: PARTY_ZONES.tv_area.center, keyLabel: 'E', actionLabel: 'TV Controls' };
-  } else if (nearFridge) {
-    desktopPrompt = {
-      position: getFridgeAnchor(),
-      keyLabel: 'E',
-      actionLabel: fridgeIsOpen ? (playerHasFreshCake ? 'Close Fridge' : 'Take Cake / Close') : 'Open Fridge',
-    };
-  } else if (canSendGift) {
-    desktopPrompt = { position: PARTY_ZONES.gift_corner.center, keyLabel: 'E', actionLabel: 'Send Gift' };
-  } else if (isBb && nearGiftCorner && unopenedGiftCount > 0) {
-    desktopPrompt = { position: PARTY_ZONES.gift_corner.center, keyLabel: 'E', actionLabel: 'Open Gifts' };
-  } else if (nearFireplace) {
-    desktopPrompt = {
-      position: getFireplaceAnchor(),
-      keyLabel: 'E',
-      actionLabel: fireplaceLit ? 'Put Out Fire' : 'Light Fire',
-    };
-  } else if (nearWindowIndex !== null) {
-    const winAnchor = getWindowAnchor(nearWindowIndex);
-    if (winAnchor) {
-      desktopPrompt = {
-        position: { x: winAnchor.x, y: winAnchor.y + 18 },
-        keyLabel: 'E',
-        actionLabel: isNearestWindowClosed ? 'Open Window' : 'Close Window',
-      };
-    }
-  } else if (nearestCandle && nearestCandle.target === 'banquet') {
-    desktopPrompt = {
-      position: nearestCandle.anchor,
-      keyLabel: 'E',
-      actionLabel: isNearestCandleLit ? 'Blow Candles' : 'Light Candles',
-    };
-  } else if (nearestCandle && nearestCandle.target === 'cake') {
-    desktopPrompt = {
-      position: nearestCandle.anchor,
-      keyLabel: 'C',
-      actionLabel: isNearestCandleLit ? 'Blow Candles' : 'Light Candles',
-    };
-  } else if (isSitting) {
-    desktopPrompt = {
-      position: { x: pos.x, y: pos.y - 6 },
-      keyLabel: 'E',
-      actionLabel: 'Stand Up',
-    };
-  } else if (nearSeat) {
-    desktopPrompt = {
-      position: nearSeat.position,
-      keyLabel: 'E',
-      actionLabel: `Sit on ${nearSeat.label}`,
-    };
-  }
+  const desktopPrompt: WorldPromptOverlay | null = null;
 
   return {
     nearDj,
@@ -306,7 +253,13 @@ export function computeInteractionEligibility(
     cakeTableOccupied,
     isSitting,
     nearSeat,
-    nearSofa,
+    nearBottleTable,
+    canSpinBottle,
+    isBottleSpinning,
+    nearMiniBar,
+    nearToilet,
+    hasDrinkBottle: playerHasDrinkBottle,
+    isSmoking,
     heldThrowKind,
     nearestBalloon,
     nearCake,

@@ -9,15 +9,10 @@ export interface MediaLibraryEntry {
 export interface DiscoveredMediaLibrary {
   tv: MediaLibraryEntry[];
   dj: MediaLibraryEntry[];
-  memes: {
-    bbHitsSurvivor: MediaLibraryEntry[];
-    survivorHitsBb: MediaLibraryEntry[];
-  };
 }
 
 export const TV_SUPPORTED_EXTENSIONS: readonly string[];
 export const DJ_SUPPORTED_EXTENSIONS: readonly string[];
-export const MEME_SUPPORTED_EXTENSIONS: readonly string[];
 
 export function formatDisplayTitle(filename: string): string;
 export function discoverMediaLibrary(mediaRootDir: string): DiscoveredMediaLibrary;

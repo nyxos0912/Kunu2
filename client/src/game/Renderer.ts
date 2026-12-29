@@ -1,26 +1,35 @@
 import {
+  BOTTLE_TAG_LABEL,
   CAKE_BALL_RADIUS,
+  COZY_CHAT_LINES,
   DJ_TRACKS,
+  EFFECT_BOTTLE_TAGGED,
+  EFFECT_TOILET_TAGGED,
   EMOTE_META,
   FIREPLACE_WARMTH_OUTER_RADIUS,
   PLAYABLE_BOUNDS,
   PLAYER_COLLIDER_RADIUS,
   SPRITE_HEIGHT,
   SPRITE_WIDTH,
+  TOILET_TAG_LABEL,
   WORLD_FURNITURE_COLLIDERS,
   clamp,
   findSeatById,
   getEffectiveChillIntensity,
   getFireplaceAnchor,
   getFireplaceWarmthAt,
+  getSeatChatGroupKey,
+  getTableDrinkSpotForSeat,
   getTvMediaById,
   isRoomInCompleteDarkness,
   type AmbianceState,
   type BalloonPublic,
+  type BottleState,
   type CakeBallSnapshot,
   type CakeFloorSplat,
   type CakeStateSnapshot,
   type DjState,
+  type DrinkSpill,
   type FurnitureProp,
   type GiftSummary,
   type PartyEmote,
@@ -45,6 +54,26 @@ const RABBIT_BAND_DURATION_MS = 9000;
 const RABBIT_POP_OUT_MS = 420;
 const RABBIT_WAVE_START_MS = 8100;
 const RABBIT_HIDE_START_MS = 8450;
+
+// 8x4 pixel-art glowing LED dance floor centered directly in front of dj_booth_main (x: 134..274, y: 132..196)
+const DJ_FLOOR = {
+  x: 88,
+  y: 202,
+  width: 232,
+  height: 120,
+  cols: 8,
+  rows: 4,
+  pad: 5,
+  gap: 2,
+  tileSize: 26,
+} as const;
+const DJ_FLOOR_PALETTE = [
+  '180, 93, 240', // neon violet
+  '74, 227, 212', // electric cyan
+  '255, 92, 207', // hot magenta
+  '242, 193, 78', // warm gold
+  '98, 174, 255', // ice blue
+] as const;
 
 export interface ActiveEmoteBubble {
   playerId: string;
@@ -78,6 +107,8 @@ export interface DynamicWorldRenderState {
   gifts: readonly GiftSummary[];
   projectiles: readonly CakeBallSnapshot[];
   floorSplats?: readonly CakeFloorSplat[];
+  drinkSpills?: readonly DrinkSpill[];
+  bottle?: BottleState | null;
   highlightedBalloonId: string | null;
   emotes: readonly ActiveEmoteBubble[];
   prompt: WorldPromptOverlay | null;
@@ -85,10 +116,12 @@ export interface DynamicWorldRenderState {
   cakeUnlockAnimUntil: number;
   cakeCutAnimUntil: number;
   rabbitBandStartAt?: number;
+  toiletFlushUntil?: number;
   finaleUntil: number;
   aimPreview: CakeAimPreview | null;
   throwAnimByPlayer?: ReadonlyMap<string, number>;
   hitFlashByPlayer?: ReadonlyMap<string, number>;
+  slapRecoilByPlayer?: ReadonlyMap<string, { until: number; dirX: number; dirY: number }>;
 }
 
 interface Particle {
@@ -513,12 +546,32 @@ export class Renderer {
       fireplaceLit,
     );
 
+    // Layer 2a: Illuminated 8x4 LED DJ dance floor directly in front of the DJ booth
+    this.drawDjDanceFloor(
+      ctx,
+      elapsedMs,
+      dynamic?.dj ?? null,
+      entities,
+      this.darknessAlpha,
+      this.partyLightsAlpha,
+    );
+
     // Layer 2b: Floor frosting / smashed cake / slice splats beneath players & furniture fronts
     if (dynamic?.floorSplats && dynamic.floorSplats.length > 0) {
       const splatNow = Date.now();
       for (const splat of dynamic.floorSplats) {
         if (splat.expiresAt > splatNow) {
           this.drawCakeFloorSplat(ctx, splat, splatNow);
+        }
+      }
+    }
+
+    // Layer 2c: Wet drink spill puddles (glossy, shimmering, slippery)
+    if (dynamic?.drinkSpills && dynamic.drinkSpills.length > 0) {
+      const spillNow = Date.now();
+      for (const spill of dynamic.drinkSpills) {
+        if (spill.expiresAt > spillNow) {
+          this.drawDrinkSpill(ctx, spill, spillNow, elapsedMs);
         }
       }
     }
@@ -549,6 +602,16 @@ export class Renderer {
             );
           } else if (prop.kind === 'grandfather_clock') {
             this.drawClockPendulum(targetCtx, prop.rect.x, prop.rect.y, elapsedMs);
+          } else if (prop.kind === 'mini_bar') {
+            this.drawMiniBarGlow(targetCtx, prop.rect.x, prop.rect.y, prop.rect.width, elapsedMs);
+          } else if (prop.kind === 'toilet') {
+            this.drawToiletFlushAnim(
+              targetCtx,
+              prop.rect.x,
+              prop.rect.y,
+              elapsedMs,
+              dynamic?.toiletFlushUntil ?? 0,
+            );
           } else if (prop.kind === 'banquet_table') {
             this.drawTableCandleFlames(
               targetCtx,
@@ -604,6 +667,14 @@ export class Renderer {
               elapsedMs,
               fridgeIsOpen,
             );
+          } else if (prop.kind === 'coffee_table' && prop.id === 'coffee_table_west') {
+            this.drawSpinningBottle(
+              targetCtx,
+              prop.rect.x + prop.rect.width * 0.5,
+              prop.rect.y + 23,
+              elapsedMs,
+              dynamic?.bottle ?? null,
+            );
           }
         },
       });
@@ -654,6 +725,8 @@ export class Renderer {
       const bubble = dynamic?.emotes.find((e) => e.playerId === entity.id && e.expiresAt > now) ?? null;
       const throwUntil = dynamic?.throwAnimByPlayer?.get(entity.id) ?? 0;
       const flashUntil = dynamic?.hitFlashByPlayer?.get(entity.id) ?? 0;
+      const slapRecoil = dynamic?.slapRecoilByPlayer?.get(entity.id) ?? null;
+      const activeSlapRecoil = slapRecoil && slapRecoil.until > now ? slapRecoil : null;
       drawQueue.push({
         sortY: playerSortY,
         draw: (targetCtx) =>
@@ -669,14 +742,42 @@ export class Renderer {
             warmingByFire ? warmth : 0,
             seat,
             seatProp,
+            activeSlapRecoil,
           ),
       });
+
+      // Automatically set held drink bottle onto empty table spot while seated at a table
+      if (entity.isSitting && entity.hasDrinkBottle && !entity.isSpilling && entity.seatId) {
+        const tableSpot = getTableDrinkSpotForSeat(entity.seatId);
+        if (tableSpot) {
+          const bottleColor = entity.drinkBottleColor || '#f2a65a';
+          drawQueue.push({
+            sortY: tableSpot.sortY + 4,
+            draw: (targetCtx) =>
+              this.drawTableDrinkBottle(
+                targetCtx,
+                tableSpot.position.x,
+                tableSpot.position.y,
+                bottleColor,
+              ),
+          });
+        }
+      }
     }
     for (const playerId of this.playerChillById.keys()) {
       if (!activePlayerIds.has(playerId)) {
         this.playerChillById.delete(playerId);
       }
     }
+
+    // Cozy ambient chat bubbles when 2+ friends sit together (loveseat, coffee table, bistro, banquet, bench)
+    this.queueCozySeatedChatBubbles(
+      entities,
+      dynamic?.emotes ?? [],
+      now,
+      elapsedMs,
+      postLightmapOverlays,
+    );
 
     // Synchronized couple & group dance floor rings/ribbons underneath characters
     if (dynamic?.emotes && dynamic.emotes.length > 0) {
@@ -741,6 +842,14 @@ export class Renderer {
     if (this.partyLightsAlpha > 0.01) {
       this.drawPartySpotlights(ctx, elapsedMs, dynamic?.dj ?? null, this.partyLightsAlpha);
     }
+    this.drawDjDanceFloorGlow(
+      ctx,
+      elapsedMs,
+      dynamic?.dj ?? null,
+      entities,
+      this.darknessAlpha,
+      this.partyLightsAlpha,
+    );
     if (chillIntensity > 0.01 || fridgeIsOpen) {
       this.drawFridgeChillAtmosphere(ctx, elapsedMs, fridgeIsOpen, chillIntensity, fireplaceLit);
     }
@@ -759,11 +868,6 @@ export class Renderer {
     }
     this.drawEmojiPops(ctx);
     this.drawFloatingTexts(ctx);
-
-    // Layer 6: Contextual world-space prompt pill (for desktop `[E] ...`)
-    if (dynamic?.prompt && !options?.previewMode && !options?.paused) {
-      this.drawWorldPrompt(ctx, dynamic.prompt, elapsedMs);
-    }
 
     // Layer 7: Subtle warm vignette (deeper midnight tint when room lights are off)
     this.drawWarmVignette(ctx, this.darknessAlpha, this.completeDarkBlend);
@@ -1166,10 +1270,23 @@ export class Renderer {
       }
     }
 
-    // 6. DJ booth console LEDs (dims way down in complete darkness)
+    // 6. DJ booth console LEDs & illuminated dance floor glow cutout
+    const djPlaying = Boolean(dj?.isPlaying);
     const djAuraStrength =
-      partyAlpha > 0.1 ? 0.85 : (1 - completeDarkBlend) * 0.36 + completeDarkBlend * 0.12;
+      partyAlpha > 0.1
+        ? 0.85
+        : djPlaying
+          ? 0.72
+          : (1 - completeDarkBlend) * 0.48 + completeDarkBlend * 0.28;
     punchRadial(204, 166, partyAlpha > 0.1 ? 94 : 62, djAuraStrength);
+    const floorCx = DJ_FLOOR.x + DJ_FLOOR.width * 0.5;
+    const floorCy = DJ_FLOOR.y + DJ_FLOOR.height * 0.5;
+    punchRadial(
+      floorCx,
+      floorCy,
+      djPlaying || partyAlpha > 0.1 ? 185 : 148,
+      djPlaying ? 0.82 : 0.48,
+    );
 
     // 7. Gentle readability aura around each connected player (minimal in complete darkness)
     const playerAuraRadius = 76 - completeDarkBlend * 32;
@@ -1527,6 +1644,195 @@ export class Renderer {
       const twinkle = 0.25 + 0.75 * Math.abs(Math.sin(elapsedMs * 0.003 + i * 1.4));
       ctx.fillStyle = `rgba(${bokehColors[i % bokehColors.length]}, ${0.28 * twinkle * partyAlpha})`;
       ctx.fillRect(Math.round(bx), Math.round(by), 4, 4);
+    }
+
+    ctx.restore();
+  }
+
+  private getDjFloorTileState(
+    col: number,
+    row: number,
+    elapsedMs: number,
+    dj: DjState | null,
+    entities: readonly RenderableEntity[],
+  ): { rgb: string; intensity: number; stepped: boolean } {
+    const playing = Boolean(dj?.isPlaying);
+    const bpm = DJ_TRACKS[dj?.trackIndex ?? 0]?.bpm ?? 120;
+    const beats = (elapsedMs / 1000) * (bpm / 60);
+    const tileX = DJ_FLOOR.x + DJ_FLOOR.pad + col * (DJ_FLOOR.tileSize + DJ_FLOOR.gap);
+    const tileY = DJ_FLOOR.y + DJ_FLOOR.pad + row * (DJ_FLOOR.tileSize + DJ_FLOOR.gap);
+
+    let stepped = false;
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (e.connectionStatus !== 'connected') continue;
+      if (
+        e.position.x >= tileX - 4 &&
+        e.position.x <= tileX + DJ_FLOOR.tileSize + 4 &&
+        e.position.y >= tileY - 4 &&
+        e.position.y <= tileY + DJ_FLOOR.tileSize + 4
+      ) {
+        stepped = true;
+        break;
+      }
+    }
+
+    if (!playing) {
+      // Soft ambient breathing glow across tiles even when music is paused
+      const idleWave = 0.5 + 0.5 * Math.sin(elapsedMs * 0.002 + col * 0.65 + row * 0.9);
+      const colorIdx = (col + row) % DJ_FLOOR_PALETTE.length;
+      const intensity = stepped ? 0.92 : 0.3 + idleWave * 0.28;
+      return { rgb: DJ_FLOOR_PALETTE[colorIdx], intensity, stepped };
+    }
+
+    const pattern = Math.floor(beats / 8) % 3;
+    const beatPulse = Math.pow(Math.abs(Math.sin(beats * Math.PI)), 1.3);
+    let colorIdx = 0;
+    let intensity = 0.4;
+
+    if (pattern === 0) {
+      // Diagonal sweeping neon wave synced to track BPM
+      const wavePos = (col + row + beats * 1.4) % DJ_FLOOR_PALETTE.length;
+      colorIdx = Math.floor(wavePos) % DJ_FLOOR_PALETTE.length;
+      const crest = 0.5 + 0.5 * Math.sin((col - row) * 0.7 - beats * 2.1);
+      intensity = 0.48 + crest * 0.34 + beatPulse * 0.18;
+    } else if (pattern === 1) {
+      // Concentric diamond pulse radiating from the center of the floor
+      const dx = Math.abs(col - (DJ_FLOOR.cols - 1) * 0.5);
+      const dy = Math.abs(row - (DJ_FLOOR.rows - 1) * 0.5);
+      const ring = Math.floor(dx + dy);
+      colorIdx = (ring + Math.floor(beats)) % DJ_FLOOR_PALETTE.length;
+      const ripple = 0.5 + 0.5 * Math.sin(beats * Math.PI * 1.5 - (dx + dy) * 1.2);
+      intensity = 0.44 + ripple * 0.42 + beatPulse * 0.14;
+    } else {
+      // Classic alternating disco checkerboard flash on every beat
+      const isEven = (col + row) % 2 === 0;
+      const step = Math.floor(beats * 2);
+      const lit = (step % 2 === 0) === isEven;
+      colorIdx = (col * 2 + row + step) % DJ_FLOOR_PALETTE.length;
+      intensity = lit ? 0.78 + beatPulse * 0.22 : 0.26 + beatPulse * 0.16;
+    }
+
+    if (stepped) {
+      intensity = Math.min(1, intensity + 0.32);
+    }
+
+    return { rgb: DJ_FLOOR_PALETTE[colorIdx], intensity: clamp(intensity, 0, 1), stepped };
+  }
+
+  private drawDjDanceFloor(
+    ctx: CanvasRenderingContext2D,
+    elapsedMs: number,
+    dj: DjState | null,
+    entities: readonly RenderableEntity[],
+    darknessAlpha: number,
+    partyAlpha: number,
+  ): void {
+    const { x, y, width, height, cols, rows, pad, gap, tileSize } = DJ_FLOOR;
+    ctx.save();
+
+    // Soft outer contact shadow & dark recessed floor plate
+    ctx.fillStyle = 'rgba(12, 8, 22, 0.45)';
+    ctx.fillRect(x - 2, y - 1, width + 4, height + 5);
+
+    // Metallic brushed trim frame
+    ctx.fillStyle = '#251c36';
+    ctx.fillRect(x, y, width, height);
+    ctx.fillStyle = darknessAlpha > 0.2 || partyAlpha > 0.1 ? '#5c4680' : '#4a3868';
+    ctx.fillRect(x + 1, y + 1, width - 2, 2);
+    ctx.fillRect(x + 1, y + height - 3, width - 2, 2);
+    ctx.fillRect(x + 1, y + 1, 2, height - 2);
+    ctx.fillRect(x + width - 3, y + 1, 2, height - 2);
+
+    // Corner mounting bolts
+    ctx.fillStyle = '#a99fc4';
+    ctx.fillRect(x + 2, y + 2, 2, 2);
+    ctx.fillRect(x + width - 4, y + 2, 2, 2);
+    ctx.fillRect(x + 2, y + height - 4, 2, 2);
+    ctx.fillRect(x + width - 4, y + height - 4, 2, 2);
+
+    // Recessed dark grid bed
+    ctx.fillStyle = '#120e1b';
+    ctx.fillRect(x + pad - 1, y + pad - 1, width - pad * 2 + 2, height - pad * 2 + 2);
+
+    // 8x4 glowing glass LED tiles
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const tx = x + pad + col * (tileSize + gap);
+        const ty = y + pad + row * (tileSize + gap);
+        const tile = this.getDjFloorTileState(col, row, elapsedMs, dj, entities);
+
+        // Dark tinted glass tile base
+        ctx.fillStyle = '#1b1429';
+        ctx.fillRect(tx, ty, tileSize, tileSize);
+
+        // Illuminated outer tile glow
+        ctx.fillStyle = `rgba(${tile.rgb}, ${(tile.intensity * 0.68).toFixed(3)})`;
+        ctx.fillRect(tx + 1, ty + 1, tileSize - 2, tileSize - 2);
+
+        // Brighter inner LED diffuser pane
+        ctx.fillStyle = `rgba(${tile.rgb}, ${(tile.intensity * 0.85).toFixed(3)})`;
+        ctx.fillRect(tx + 4, ty + 4, tileSize - 8, tileSize - 8);
+
+        // Subtle crisp white-tinted hot center & specular glass edge
+        const centerBoost = tile.stepped ? 0.55 : tile.intensity * 0.28;
+        ctx.fillStyle = `rgba(255, 250, 255, ${centerBoost.toFixed(3)})`;
+        ctx.fillRect(tx + 7, ty + 7, tileSize - 14, tileSize - 14);
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.12 + tile.intensity * 0.22).toFixed(3)})`;
+        ctx.fillRect(tx + 2, ty + 2, tileSize - 4, 2);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawDjDanceFloorGlow(
+    ctx: CanvasRenderingContext2D,
+    elapsedMs: number,
+    dj: DjState | null,
+    entities: readonly RenderableEntity[],
+    darknessAlpha: number,
+    partyAlpha: number,
+  ): void {
+    const playing = Boolean(dj?.isPlaying);
+    const { x, y, width, height, cols, rows, pad, gap, tileSize } = DJ_FLOOR;
+    const cx = x + width * 0.5;
+    const cy = y + height * 0.5;
+    const modeBoost = 0.55 + darknessAlpha * 0.45 + partyAlpha * 0.35;
+    const playBoost = playing ? 1 : 0.45;
+    const bpm = DJ_TRACKS[dj?.trackIndex ?? 0]?.bpm ?? 120;
+    const beat = Math.abs(Math.sin((elapsedMs / 1000) * (bpm / 60) * Math.PI));
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Ambient neon spill cast outward onto surrounding floorboards
+    const spillColor =
+      Math.floor((elapsedMs / 1000) * (playing ? bpm / 120 : 0.35)) % 2 === 0
+        ? '180, 93, 240'
+        : '74, 227, 212';
+    const spillRadius = 158 + (playing ? beat * 24 : 0);
+    const spillGrad = ctx.createRadialGradient(cx, cy, 32, cx, cy, spillRadius);
+    spillGrad.addColorStop(0, `rgba(${spillColor}, ${(0.16 * modeBoost * playBoost).toFixed(3)})`);
+    spillGrad.addColorStop(0.55, `rgba(${spillColor}, ${(0.07 * modeBoost * playBoost).toFixed(3)})`);
+    spillGrad.addColorStop(1, `rgba(${spillColor}, 0)`);
+    ctx.fillStyle = spillGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, spillRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle crisp glow halo over each brightly lit tile so the floor truly glows
+    const tileAlphaScale = (0.1 + darknessAlpha * 0.14 + partyAlpha * 0.12) * playBoost;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const tile = this.getDjFloorTileState(col, row, elapsedMs, dj, entities);
+        if (tile.intensity < 0.42 && !tile.stepped) continue;
+        const tx = x + pad + col * (tileSize + gap);
+        const ty = y + pad + row * (tileSize + gap);
+        const boost = tile.stepped ? 1.45 : 1;
+        ctx.fillStyle = `rgba(${tile.rgb}, ${(tile.intensity * tileAlphaScale * boost).toFixed(3)})`;
+        ctx.fillRect(tx - 1, ty - 1, tileSize + 2, tileSize + 2);
+      }
     }
 
     ctx.restore();
@@ -2482,6 +2788,14 @@ export class Renderer {
         return { x: x + width - 22, cushionY: y + 22, showSouthBackrest: false };
       case 'sofa_lounge':
         return { x: entity.position.x, cushionY: y + 36, showSouthBackrest: false };
+      case 'tv_sofa_north':
+        return { x: x + width * 0.5, cushionY: y + 35, showSouthBackrest: false };
+      case 'tv_sofa_south':
+        return { x: x + width * 0.5, cushionY: y + 24, showSouthBackrest: true };
+      case 'tv_sofa_west':
+        return { x: x + 31, cushionY: y + 32, showSouthBackrest: false };
+      case 'tv_sofa_east':
+        return { x: x + width - 31, cushionY: y + 32, showSouthBackrest: false };
       case 'loveseat_east':
         return { x: entity.position.x, cushionY: y + 35, showSouthBackrest: false };
       case 'armchair':
@@ -2585,6 +2899,7 @@ export class Renderer {
     fireplaceWarmth = 0,
     seat: RoomSeat | null = null,
     seatProp: FurnitureProp | null = null,
+    slapRecoil: { until: number; dirX: number; dirY: number } | null = null,
   ): void {
     const stunShakeX = entity.isStunned ? Math.sin(elapsedMs * 0.08) * 3 : 0;
     const chillShiverX =
@@ -2799,9 +3114,47 @@ export class Renderer {
           }
           break;
         }
+        case 'slap': {
+          // Crisp forward teasing lunge & swing toward the target
+          const swingT = Math.min(1, t / 320);
+          const lunge = Math.sin(swingT * Math.PI);
+          const dirX =
+            entity.facing === 'left' ? -1 : entity.facing === 'right' ? 1 : 0;
+          const dirY =
+            entity.facing === 'up' ? -1 : entity.facing === 'down' ? 1 : 0;
+          animOffsetX = dirX * lunge * 11;
+          animOffsetY = dirY * lunge * 6 - lunge * 4;
+          animRotate = (dirX !== 0 ? dirX : 1) * lunge * 0.24;
+          animScaleX = 1 + lunge * 0.1;
+          animScaleY = 1 - lunge * 0.06;
+          break;
+        }
         default:
           break;
       }
+    }
+
+    // Playful slap recoil wobble for the slapped player
+    let showSlapFlush = false;
+    if (slapRecoil && slapRecoil.until > now) {
+      const rem = (slapRecoil.until - now) / 900;
+      const jolt = Math.pow(rem, 1.8) * Math.sin(elapsedMs * 0.055);
+      animOffsetX += slapRecoil.dirX * rem * 7 + jolt * 3;
+      animOffsetY += slapRecoil.dirY * rem * 3 - rem * 3;
+      animRotate += slapRecoil.dirX * rem * 0.22 + jolt * 0.08;
+      showSlapFlush = true;
+    }
+
+    // Wet-floor sliding lean & slip-and-fall tumble onto the floor
+    if (entity.isSlipFall && !isProperlySeated) {
+      const side = entity.facing === 'left' ? -1 : 1;
+      animRotate = side * 1.38;
+      animOffsetY += 6 + Math.abs(Math.sin(elapsedMs * 0.02)) * 1.8;
+      animOffsetX += side * 6;
+    } else if (entity.isSliding && !isProperlySeated) {
+      const side = entity.facing === 'left' ? -1 : 1;
+      animRotate += side * 0.16 + Math.sin(elapsedMs * 0.025) * 0.05;
+      animOffsetY += -1.5;
     }
 
     const anchorX = seatAnchor ? seatAnchor.x : entity.position.x;
@@ -2929,14 +3282,23 @@ export class Renderer {
       // of the lower back/hips so the player feels nestled inside the chair with head & torso clear above.
       if (seatAnchor.showSouthBackrest && seatProp) {
         const rx = seatProp.rect.x;
-        const ry = seatProp.rect.y + seatProp.rect.height - 13;
+        const ry = seatProp.rect.y + seatProp.rect.height - 15;
         const rw = seatProp.rect.width;
-        ctx.fillStyle = '#3b2216';
-        ctx.fillRect(rx + 2, ry - 1, rw - 4, 11);
-        ctx.fillStyle = '#6c422a';
-        ctx.fillRect(rx + 2, ry, rw - 4, 9);
-        ctx.fillStyle = '#8b5739';
-        ctx.fillRect(rx + 5, ry + 1, rw - 10, 3);
+        if (seatProp.kind === 'tv_sofa_south') {
+          ctx.fillStyle = '#243c38';
+          ctx.fillRect(rx + 2, ry - 2, rw - 4, 15);
+          ctx.fillStyle = '#395e58';
+          ctx.fillRect(rx + 4, ry, rw - 8, 10);
+          ctx.fillStyle = '#528078';
+          ctx.fillRect(rx + 8, ry + 1, rw - 16, 3);
+        } else {
+          ctx.fillStyle = '#3b2216';
+          ctx.fillRect(rx + 2, ry + 1, rw - 4, 11);
+          ctx.fillStyle = '#6c422a';
+          ctx.fillRect(rx + 2, ry + 2, rw - 4, 9);
+          ctx.fillStyle = '#8b5739';
+          ctx.fillRect(rx + 5, ry + 3, rw - 10, 3);
+        }
       }
     } else {
       ctx.drawImage(
@@ -2985,6 +3347,14 @@ export class Renderer {
         ctx.fillStyle = `rgba(255, 214, 128, ${((1 - wPhase) * 0.75 * fireplaceWarmth).toFixed(3)})`;
         ctx.fillRect(Math.round(wx), Math.round(wy), 2, 2);
       }
+    }
+
+    // Rosy cheek blush after a teasing slap
+    if (showSlapFlush) {
+      ctx.fillStyle = 'rgba(255, 92, 118, 0.72)';
+      ctx.fillRect(px + 2, drawY + 20, 5, 3);
+      ctx.fillStyle = 'rgba(255, 195, 205, 0.7)';
+      ctx.fillRect(px + 3, drawY + 20, 2, 1);
     }
 
     // Frosting splatter overlay when hit by a cake ball or face-smeared
@@ -3041,6 +3411,79 @@ export class Renderer {
       ctx.fillRect(cakeX + 8, cakeY - 6 + flameLift, 2, 1);
     }
 
+    // Held drink bottle (HIDDEN while spilling or while resting on an adjacent table!)
+    const bottlePlacedOnTable =
+      entity.isSitting && getTableDrinkSpotForSeat(entity.seatId) !== null;
+    if (entity.hasDrinkBottle && !entity.isSpilling && !bottlePlacedOnTable) {
+      const bx = entity.facing === 'left' ? px - 16 : px + 10;
+      const by = drawY + 21;
+      ctx.fillStyle = '#241813';
+      ctx.fillRect(bx - 1, by + 3, 8, 12);
+      ctx.fillStyle = entity.drinkBottleColor || '#f2a65a';
+      ctx.fillRect(bx, by + 4, 6, 10);
+      // Bottle neck & cork
+      ctx.fillRect(bx + 2, by, 2, 4);
+      ctx.fillStyle = '#f5dfb8';
+      ctx.fillRect(bx + 1, by - 1, 4, 2);
+      // White label + specular glint
+      ctx.fillStyle = '#fff6e0';
+      ctx.fillRect(bx + 1, by + 8, 4, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillRect(bx + 1, by + 5, 1, 6);
+    }
+
+    // While spilling: NO bottle visible, only animated liquid pour & splash droplets!
+    if (entity.isSpilling) {
+      const dirX = entity.facing === 'left' ? -1 : entity.facing === 'right' ? 1 : 0;
+      const dirY = entity.facing === 'up' ? -1 : 1;
+      const spillColor = entity.statusEffects.find((e) => e.effectType === 'spilling_drink')?.metadata?.color;
+      const col = typeof spillColor === 'string' ? spillColor : '#8ae2ff';
+      for (let i = 0; i < 6; i++) {
+        const phase = ((elapsedMs * 0.008 + i * 0.21) % 1);
+        const lx = px + dirX * (8 + phase * 18) + Math.sin(i * 2.1 + elapsedMs * 0.015) * 6;
+        const ly = drawY + 28 + dirY * (phase * 14) + phase * phase * 12;
+        ctx.fillStyle = i % 2 === 0 ? col : '#d8f6ff';
+        ctx.globalAlpha = Math.max(0.2, 1 - phase * 0.8);
+        ctx.fillRect(Math.round(lx), Math.round(ly), 3, 3);
+      }
+      ctx.globalAlpha = isAway ? 0.52 : 1;
+    }
+
+    // Smoking prop + wispy rising pixel smoke puffs
+    if (entity.isSmoking) {
+      const dirX = entity.facing === 'left' ? -1 : 1;
+      const sx = px + dirX * 5;
+      const sy = drawY + 20;
+      ctx.fillStyle = '#f5f0e8';
+      ctx.fillRect(sx, sy, dirX * 7, 2);
+      const emberPulse = Math.sin(elapsedMs * 0.016) > 0 ? '#ff6b35' : '#ffcf5c';
+      ctx.fillStyle = emberPulse;
+      ctx.fillRect(sx + dirX * 7, sy, 2, 2);
+
+      for (let i = 0; i < 4; i++) {
+        const p = (elapsedMs * 0.001 + i * 0.25) % 1;
+        const puffX = sx + dirX * 8 + Math.sin(p * 6 + i * 1.4) * (4 + p * 6);
+        const puffY = sy - 3 - p * 26;
+        const size = 2 + Math.floor(p * 4);
+        ctx.fillStyle = `rgba(225, 228, 235, ${((1 - p) * 0.65).toFixed(3)})`;
+        ctx.fillRect(Math.round(puffX), Math.round(puffY), size, size);
+      }
+    }
+
+    // Subtle foot water spray while sliding across a wet puddle
+    if (entity.isSliding && !entity.isSlipFall && !isProperlySeated) {
+      for (let i = 0; i < 3; i++) {
+        const wp = (elapsedMs * 0.006 + i * 0.33) % 1;
+        ctx.fillStyle = `rgba(180, 238, 255, ${(1 - wp) * 0.78})`;
+        ctx.fillRect(
+          Math.round(px - 8 + i * 7 + Math.sin(elapsedMs * 0.02 + i) * 3),
+          Math.round(baseY + 2 - wp * 7),
+          2,
+          2,
+        );
+      }
+    }
+
     ctx.restore();
 
     if (entity.isCakeFed) {
@@ -3087,11 +3530,21 @@ export class Renderer {
         targetCtx.restore();
       }
 
+      if (showSlapFlush) {
+        targetCtx.save();
+        targetCtx.font = '10px system-ui, sans-serif';
+        targetCtx.textAlign = 'center';
+        const orbit = elapsedMs * 0.008;
+        targetCtx.fillText('💫', px + Math.cos(orbit) * 14, drawY + 2 + Math.sin(orbit) * 4);
+        targetCtx.fillText('✨', px - Math.cos(orbit) * 13, drawY - 1 - Math.sin(orbit) * 4);
+        targetCtx.restore();
+      }
+
       this.drawNameTag(targetCtx, px, drawY - 4, entity, isAway);
 
       if (bubble && bubble.expiresAt > now) {
         const meta = EMOTE_META[bubble.emote];
-        const isTimed = meta.category !== 'quick';
+        const isTimed = meta.category !== 'quick' && meta.category !== 'tease';
         const popKey = `${entity.id}:${bubble.startedAt}`;
         const lastPopAt = this.emojiPopTimers.get(popKey);
         const intervalMs = isTimed ? 520 : 230;
@@ -3193,36 +3646,466 @@ export class Renderer {
 
     ctx.fillStyle = isAway ? '#cbbab0' : isBirthdayBoy ? '#ffe49e' : '#faf2e8';
     ctx.fillText(label, centerX + crownSpace * 0.5, tagY + tagH * 0.5 + 0.5);
+
+    // Overhead Spin-the-Bottle & Toilet tag badges (stack cleanly if both active!)
+    let nextBadgeBottomY = tagY - 4;
+    const nowMs = Date.now();
+    const bottleEffect = entity.statusEffects.find((e) => e.effectType === EFFECT_BOTTLE_TAGGED);
+    if (bottleEffect) {
+      const tagLabel =
+        typeof bottleEffect.metadata?.label === 'string'
+          ? bottleEffect.metadata.label
+          : BOTTLE_TAG_LABEL;
+      const bounce = Math.sin(nowMs * 0.008) * 2.2;
+      ctx.font = '800 10px "Silkscreen", "DM Sans", monospace';
+      const badgeText = `🎯 ${tagLabel}`;
+      const bW = Math.ceil(ctx.measureText(badgeText).width + 12);
+      const bH = 17;
+      const bX = Math.round(centerX - bW * 0.5);
+      const bY = Math.round(nextBadgeBottomY - bH + bounce);
+
+      ctx.fillStyle = 'rgba(130, 24, 36, 0.96)';
+      ctx.fillRect(bX, bY, bW, bH);
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bX + 0.5, bY + 0.5, bW - 1, bH - 1);
+
+      ctx.fillStyle = '#fff1b8';
+      ctx.fillText(badgeText, centerX, bY + bH * 0.5 + 0.5);
+      nextBadgeBottomY = bY - 4;
+    }
+
+    const toiletEffect = entity.statusEffects.find((e) => e.effectType === EFFECT_TOILET_TAGGED);
+    if (toiletEffect) {
+      const tagLabel =
+        typeof toiletEffect.metadata?.label === 'string'
+          ? toiletEffect.metadata.label
+          : TOILET_TAG_LABEL;
+      const durationMs = toiletEffect.durationMs ?? 50_000;
+      const expiresAt = toiletEffect.startedAt + durationMs;
+      const maxSecs = Math.ceil(durationMs / 1000);
+      const secsLeft = Math.max(0, Math.min(maxSecs, Math.ceil((expiresAt - nowMs) / 1000)));
+      const wobble = Math.sin(nowMs * 0.007 + 1.1) * 1.8;
+      ctx.font = '800 10px "Silkscreen", "DM Sans", monospace';
+      const badgeText = secsLeft > 0 ? `🚽 ${tagLabel} ${secsLeft}s` : `🚽 ${tagLabel}`;
+      const bW = Math.ceil(ctx.measureText(badgeText).width + 12);
+      const bH = 17;
+      const bX = Math.round(centerX - bW * 0.5);
+      const bY = Math.round(nextBadgeBottomY - bH + wobble);
+
+      ctx.fillStyle = 'rgba(92, 54, 24, 0.96)';
+      ctx.fillRect(bX, bY, bW, bH);
+      ctx.strokeStyle = '#f5c06b';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bX + 0.5, bY + 0.5, bW - 1, bH - 1);
+
+      ctx.fillStyle = '#fff3cf';
+      ctx.fillText(badgeText, centerX, bY + bH * 0.5 + 0.5);
+    }
+
     ctx.restore();
   }
 
-  private drawWorldPrompt(
+  private drawSpinningBottle(
     ctx: CanvasRenderingContext2D,
-    prompt: WorldPromptOverlay,
+    cx: number,
+    cy: number,
     elapsedMs: number,
+    bottle: BottleState | null,
   ): void {
-    const bob = Math.sin(elapsedMs * 0.005) * 2;
-    const cx = Math.round(prompt.position.x);
-    const cy = Math.round(prompt.position.y - 36 + bob);
-    const fullText = prompt.actionLabel;
+    const now = Date.now();
+    let angle = bottle?.angleRad ?? -Math.PI / 2;
+    let isSpinning = false;
+    if (bottle?.isSpinning && bottle.spinStartedAt !== null) {
+      const t = clamp((now - bottle.spinStartedAt) / Math.max(1, bottle.spinDurationMs), 0, 1);
+      // Smooth ease-out cubic so the spin starts briskly and slows dramatically before stopping
+      const eased = 1 - Math.pow(1 - t, 3);
+      angle = bottle.startAngleRad + (bottle.targetAngleRad - bottle.startAngleRad) * eased;
+      isSpinning = t < 1;
+    }
+
+    const hasReveal = Boolean(
+      bottle && !isSpinning && bottle.taggedPlayerId && bottle.taggedUntil && bottle.taggedUntil > now,
+    );
 
     ctx.save();
-    ctx.font = '600 11px "DM Sans", system-ui, sans-serif';
+    ctx.translate(cx, cy);
+
+    // Subtle spinning shimmer ring while rotating
+    if (isSpinning) {
+      const pulse = 0.35 + 0.3 * Math.sin(elapsedMs * 0.025);
+      ctx.strokeStyle = `rgba(255, 214, 102, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 21, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (hasReveal) {
+      // Glowing gold pointer triangle toward the tagged player
+      const bob = Math.sin(elapsedMs * 0.01) * 2;
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.moveTo(28 + bob, 0);
+      ctx.lineTo(20 + bob, -5);
+      ctx.lineTo(20 + bob, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Contact shadow rotating gently beneath the bottle
+    ctx.save();
+    ctx.translate(1.5, 2.5);
+    ctx.rotate(angle);
+    ctx.fillStyle = 'rgba(20, 10, 8, 0.35)';
+    ctx.fillRect(-13, -4, 24, 9);
+    ctx.restore();
+
+    // Emerald glass bottle lying flat on the table (neck points along +X axis)
+    ctx.save();
+    ctx.rotate(angle);
+
+    // Dark pixel outline
+    ctx.fillStyle = '#102418';
+    ctx.fillRect(-14, -6, 17, 12);
+    ctx.fillRect(3, -4, 6, 8);
+    ctx.fillRect(9, -3, 9, 6);
+
+    // Bottle body glass
+    ctx.fillStyle = '#1e6b43';
+    ctx.fillRect(-13, -5, 16, 10);
+    ctx.fillStyle = '#2d945c';
+    ctx.fillRect(-12, -4, 14, 5);
+    // Tapered shoulder & neck
+    ctx.fillStyle = '#1e6b43';
+    ctx.fillRect(3, -3, 6, 6);
+    ctx.fillStyle = '#2d945c';
+    ctx.fillRect(3, -2, 6, 3);
+    ctx.fillStyle = '#26804f';
+    ctx.fillRect(9, -2, 7, 4);
+    // Golden lip & cork stopper at pointer tip
+    ctx.fillStyle = '#d6a456';
+    ctx.fillRect(15, -2.5, 2.5, 5);
+    ctx.fillStyle = '#f5d273';
+    ctx.fillRect(16, -2, 1.5, 4);
+
+    // Cream & gold bottle label band
+    ctx.fillStyle = '#f5ebd6';
+    ctx.fillRect(-8, -4.5, 8, 9);
+    ctx.fillStyle = '#c94b42';
+    ctx.fillRect(-6, -2, 4, 4);
+    // Glossy specular glass reflection
+    ctx.fillStyle = 'rgba(220, 255, 232, 0.72)';
+    ctx.fillRect(-12, -4, 3, 2);
+    ctx.fillRect(4, -2, 4, 1.5);
+    ctx.fillRect(10, -1.5, 4, 1);
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawMiniBarGlow(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    width: number,
+    elapsedMs: number,
+  ): void {
+    const pulse = 0.75 + Math.sin(elapsedMs * 0.004) * 0.25;
+    ctx.save();
+    // Soft glowing pink/gold wash around the "BAR" neon sign
+    ctx.fillStyle = `rgba(255, 118, 186, ${(0.16 * pulse).toFixed(3)})`;
+    ctx.fillRect(x + 30, y + 1, 58, 18);
+    // Warm amber shelf backlighting twinkle
+    ctx.fillStyle = `rgba(255, 206, 116, ${(0.1 + Math.sin(elapsedMs * 0.003) * 0.04).toFixed(3)})`;
+    ctx.fillRect(x + 8, y + 17, width - 16, 22);
+    // Under-counter cool teal LED strip glow
+    ctx.fillStyle = `rgba(94, 234, 212, ${(0.22 * pulse).toFixed(3)})`;
+    ctx.fillRect(x + 2, y + 73, width - 4, 6);
+    ctx.restore();
+  }
+
+  private drawToiletFlushAnim(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    elapsedMs: number,
+    toiletFlushUntil: number,
+  ): void {
+    const remainingMs = toiletFlushUntil - Date.now();
+    if (remainingMs <= 0) return;
+
+    const progress = clamp(1 - remainingMs / 2600, 0, 1);
+    const fade = remainingMs < 500 ? Math.max(0, remainingMs / 500) : 1;
+    const cx = x + 43;
+    const cy = y + 39;
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+
+    // Pressed flush handle flash
+    ctx.fillStyle = '#d9f6ff';
+    ctx.fillRect(x + 23, y + 26, 6, 3);
+
+    // Swirling foam & water rings inside the bowl
+    ctx.strokeStyle = 'rgba(232, 251, 255, 0.92)';
+    ctx.lineWidth = 2;
+    const spin = elapsedMs * 0.022;
+    for (let i = 0; i < 3; i++) {
+      const start = spin + i * ((Math.PI * 2) / 3);
+      const radius = Math.max(2, 9.5 - ((progress * 5 + i * 2) % 6));
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, start, start + Math.PI * 0.72);
+      ctx.stroke();
+    }
+
+    // Little rising splash bubbles
+    for (let i = 0; i < 4; i++) {
+      const phase = ((elapsedMs * 0.008 + i * 0.37) % 1);
+      const bx = cx + Math.cos(spin + i * 1.9) * (6 + phase * 6);
+      const by = cy - phase * 18;
+      const br = Math.max(1.2, 3 - phase * 1.5);
+      ctx.fillStyle = 'rgba(186, 240, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private drawTableDrinkBottle(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    color: string,
+  ): void {
+    const bx = Math.round(x - 3);
+    const by = Math.round(y - 12);
+    ctx.save();
+    // Little coaster & contact shadow on table surface
+    ctx.fillStyle = 'rgba(28, 16, 10, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1, 5.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#d9c2a3';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 4.5, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Upright bottle body with dark outline
+    ctx.fillStyle = '#241813';
+    ctx.fillRect(bx - 1, by + 3, 8, 11);
+    ctx.fillStyle = color;
+    ctx.fillRect(bx, by + 4, 6, 9);
+    // Bottle neck & cork
+    ctx.fillRect(bx + 2, by, 2, 4);
+    ctx.fillStyle = '#f5dfb8';
+    ctx.fillRect(bx + 1, by - 1, 4, 2);
+    // White label & crisp glass glint
+    ctx.fillStyle = '#fff6e0';
+    ctx.fillRect(bx + 1, by + 7, 4, 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.fillRect(bx + 1, by + 5, 1, 5);
+    ctx.restore();
+  }
+
+  private queueCozySeatedChatBubbles(
+    entities: readonly RenderableEntity[],
+    emotes: readonly ActiveEmoteBubble[],
+    now: number,
+    elapsedMs: number,
+    postLightmapOverlays: Array<(targetCtx: CanvasRenderingContext2D) => void>,
+  ): void {
+    const groups = new Map<string, RenderableEntity[]>();
+    for (const entity of entities) {
+      if (!entity.isSitting || !entity.seatId || entity.connectionStatus !== 'connected') {
+        continue;
+      }
+      const key = getSeatChatGroupKey(entity.seatId);
+      if (!key) continue;
+      let list = groups.get(key);
+      if (!list) {
+        list = [];
+        groups.set(key, list);
+      }
+      list.push(entity);
+    }
+
+    const turnPeriodMs = 3800;
+    const turnIdx = Math.floor(now / turnPeriodMs);
+    const phaseInTurn = (now % turnPeriodMs) / turnPeriodMs;
+    // Brief cozy pause between turns so it feels like a real back-and-forth chat
+    if (phaseInTurn > 0.78) return;
+
+    for (const [groupKey, rawMembers] of groups) {
+      if (rawMembers.length < 2) continue;
+      // For the long banquet table, only chat with seated friends within close conversation distance
+      const members =
+        groupKey === 'banquet_table_main'
+          ? rawMembers.filter((m) =>
+              rawMembers.some(
+                (other) =>
+                  other.id !== m.id &&
+                  Math.hypot(other.position.x - m.position.x, other.position.y - m.position.y) <= 190,
+              ),
+            )
+          : rawMembers;
+      if (members.length < 2) continue;
+
+      const sorted = [...members].sort((a, b) => a.id.localeCompare(b.id));
+      let groupHash = 0;
+      for (let i = 0; i < groupKey.length; i++) {
+        groupHash = (groupHash * 31 + groupKey.charCodeAt(i)) | 0;
+      }
+      groupHash = Math.abs(groupHash);
+
+      const speakerIdx = (turnIdx + groupHash) % sorted.length;
+      const speaker = sorted[speakerIdx];
+      // Skip overlapping if the speaker is currently playing an emote
+      if (emotes.some((e) => e.playerId === speaker.id && e.expiresAt > now)) {
+        continue;
+      }
+
+      const lineIdx = Math.abs(turnIdx * 3 + groupHash * 5 + speakerIdx * 7) % COZY_CHAT_LINES.length;
+      const line = COZY_CHAT_LINES[lineIdx];
+
+      // Position cleanly above the speaker's name tag (and any stacked CHODU/HAGGU badges)
+      const hasBottleTag = speaker.statusEffects.some((e) => e.effectType === EFFECT_BOTTLE_TAGGED);
+      const hasToiletTag = speaker.statusEffects.some((e) => e.effectType === EFFECT_TOILET_TAGGED);
+      const extraBadgeLift = (hasBottleTag ? 22 : 0) + (hasToiletTag ? 22 : 0);
+
+      const seat = speaker.seatId ? findSeatById(speaker.seatId) : null;
+      const seatProp = seat ? (this.furnitureById.get(seat.propId) ?? null) : null;
+      const seatAnchor = seatProp ? this.getSeatAnchor(speaker, seatProp) : null;
+      const px = Math.round(seatAnchor ? seatAnchor.x : speaker.position.x);
+      const baseTopY = Math.round(
+        (seatAnchor ? seatAnchor.cushionY - SPRITE_HEIGHT + 6 : speaker.position.y - SPRITE_HEIGHT) -
+          28 -
+          extraBadgeLift,
+      );
+      const alpha =
+        phaseInTurn < 0.09
+          ? phaseInTurn / 0.09
+          : phaseInTurn > 0.68
+            ? Math.max(0, (0.78 - phaseInTurn) / 0.1)
+            : 1;
+      const bobY = Math.sin(elapsedMs * 0.006 + speakerIdx) * 1.4;
+
+      postLightmapOverlays.push((overlayCtx) => {
+        this.drawCozyChatBubble(overlayCtx, px, baseTopY + bobY, line, alpha);
+      });
+    }
+  }
+
+  private drawCozyChatBubble(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    bottomY: number,
+    text: string,
+    alpha: number,
+  ): void {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '700 10px "DM Sans", system-ui, sans-serif';
+    const textW = ctx.measureText(text).width;
+    const padX = 8;
+    const bW = Math.ceil(textW + padX * 2);
+    const bH = 20;
+    const bX = Math.round(centerX - bW * 0.5);
+    const bY = Math.round(bottomY - bH - 6);
+
+    // Crisp drop shadow
+    ctx.fillStyle = 'rgba(20, 12, 8, 0.3)';
+    ctx.beginPath();
+    ctx.roundRect(bX + 1, bY + 2, bW, bH, 6);
+    ctx.fill();
+
+    // Cream comic speech bubble
+    ctx.fillStyle = '#fff9ee';
+    ctx.strokeStyle = '#4a2e1d';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(bX, bY, bW, bH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Downward pointer tail
+    ctx.fillStyle = '#fff9ee';
+    ctx.beginPath();
+    ctx.moveTo(centerX - 4, bY + bH - 1);
+    ctx.lineTo(centerX + 4, bY + bH - 1);
+    ctx.lineTo(centerX, bY + bH + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#4a2e1d';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(centerX - 4, bY + bH);
+    ctx.lineTo(centerX, bY + bH + 5);
+    ctx.lineTo(centerX + 4, bY + bH);
+    ctx.stroke();
+
+    // Text
+    ctx.fillStyle = '#2e1b12';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const w = Math.ceil(ctx.measureText(fullText).width + 16);
-    const h = 22;
-    const x = Math.round(cx - w * 0.5);
-    const y = Math.round(cy - h * 0.5);
+    ctx.fillText(text, centerX, bY + bH * 0.5 + 0.5);
+    ctx.restore();
+  }
 
-    ctx.fillStyle = 'rgba(26, 16, 11, 0.92)';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = 'rgba(242, 193, 78, 0.88)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  private drawDrinkSpill(
+    ctx: CanvasRenderingContext2D,
+    spill: DrinkSpill,
+    now: number,
+    elapsedMs: number,
+  ): void {
+    const remainingMs = Math.max(0, spill.expiresAt - now);
+    const fade = Math.min(1, remainingMs < 5000 ? remainingMs / 5000 : 1);
+    const grow = Math.min(1, Math.max(0, (now - spill.createdAt) / 260));
+    const r = Math.max(1, spill.radius * (0.55 + grow * 0.45));
+    const cx = Math.round(spill.position.x);
+    const cy = Math.round(spill.position.y);
 
-    ctx.fillStyle = '#ffe6a3';
-    ctx.fillText(fullText, cx, cy + 0.5);
+    ctx.save();
+    ctx.globalAlpha = fade;
+
+    // Outer wet sheen halo
+    ctx.fillStyle = 'rgba(130, 215, 245, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 1.12, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Main organic spilled drink pool
+    ctx.fillStyle = spill.color;
+    ctx.globalAlpha = fade * 0.62;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, r * 0.62, ((spill.seed % 10) - 5) * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Satellite splash droplets around puddle
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + (spill.seed % 7) * 0.4;
+      const dist = r * (0.78 + ((Math.abs(spill.seed) + i * 3) % 4) * 0.14);
+      const dx = cx + Math.cos(a) * dist;
+      const dy = cy + Math.sin(a) * dist * 0.65;
+      const dr = Math.max(1, 4 + ((Math.abs(spill.seed) + i) % 4));
+      ctx.beginPath();
+      ctx.ellipse(dx, dy, dr * 1.2, dr * 0.8, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp glossy water highlight streaks so the floor visibly reads as wet/slippery
+    const shimmer = 0.48 + Math.sin(elapsedMs * 0.005 + spill.seed) * 0.22;
+    ctx.globalAlpha = fade * shimmer;
+    ctx.fillStyle = '#e8fbff';
+    ctx.fillRect(Math.round(cx - r * 0.45), Math.round(cy - r * 0.22), Math.round(r * 0.5), 2);
+    ctx.fillRect(Math.round(cx + r * 0.1), Math.round(cy + r * 0.14), Math.round(r * 0.3), 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillRect(Math.round(cx - r * 0.2), Math.round(cy - r * 0.08), 3, 2);
+
     ctx.restore();
   }
 

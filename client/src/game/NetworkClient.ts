@@ -2,6 +2,8 @@ import {
   type AmbianceAction,
   type AmbianceState,
   type BalloonPoppedEvent,
+  type BottleLandedEvent,
+  type BottleState,
   type CakeBallHitEvent,
   type CakeBallSnapshot,
   type CakeCutEvent,
@@ -15,28 +17,27 @@ import {
   type ClientToServerEvents,
   type DjAction,
   type DjState,
+  type DrinkSpilledEvent,
   type EmoteBroadcastEvent,
   type FacingDirection,
   type GameEvent,
   type GiftOpenedEvent,
   type GiftSummary,
-  type InfestedCakeFxEvent,
-  type InfestedCakeLobbySnapshot,
-  type InfestedCakeMatchSnapshot,
   type LightingMode,
   type LobbyStatus,
-  type MemeAudioEvent,
+  type MinibarAction,
+  type MinibarActionResult,
   type PartyEmote,
+  type ToiletFlushedEvent,
   type PartyFinaleEvent,
   type PlayerInput,
   type PlayerRole,
+  type PlayerSlippedEvent,
   type RoomActionResult,
   type RoomErrorData,
   type RoomSnapshot,
   type ServerToClientEvents,
   type SessionJoinedData,
-  type SurvivorAbility,
-  type TeasingEmote,
   type TvAction,
   type TvState,
   type Vec2,
@@ -88,11 +89,12 @@ export interface NetworkClientListeners {
   onGiftOpened?: (event: GiftOpenedEvent) => void;
   onEmote?: (event: EmoteBroadcastEvent) => void;
   onEmoteCancelled?: (event: { roomCode: string; playerId: string; timestamp: number }) => void;
+  onBottleState?: (state: BottleState) => void;
+  onBottleLanded?: (event: BottleLandedEvent) => void;
+  onDrinkSpilled?: (event: DrinkSpilledEvent) => void;
+  onPlayerSlipped?: (event: PlayerSlippedEvent) => void;
+  onToiletFlushed?: (event: ToiletFlushedEvent) => void;
   onFinale?: (event: PartyFinaleEvent) => void;
-  onMiniGameLobby?: (lobby: InfestedCakeLobbySnapshot | null) => void;
-  onMiniGameSnapshot?: (snapshot: InfestedCakeMatchSnapshot | null) => void;
-  onMiniGameMemeAudio?: (event: MemeAudioEvent) => void;
-  onMiniGameFx?: (event: InfestedCakeFxEvent) => void;
 }
 
 let actionSeq = 1;
@@ -211,11 +213,12 @@ export class NetworkClient {
     this.socket.on('gift:opened', (event) => this.listeners.onGiftOpened?.(event));
     this.socket.on('emote:broadcast', (event) => this.listeners.onEmote?.(event));
     this.socket.on('emote:cancelled', (event) => this.listeners.onEmoteCancelled?.(event));
+    this.socket.on('bottle:state', (state) => this.listeners.onBottleState?.(state));
+    this.socket.on('bottle:landed', (event) => this.listeners.onBottleLanded?.(event));
+    this.socket.on('drink:spilled', (event) => this.listeners.onDrinkSpilled?.(event));
+    this.socket.on('player:slipped', (event) => this.listeners.onPlayerSlipped?.(event));
+    this.socket.on('toilet:flushed', (event) => this.listeners.onToiletFlushed?.(event));
     this.socket.on('party:finale', (event) => this.listeners.onFinale?.(event));
-    this.socket.on('minigame:lobby', (lobby) => this.listeners.onMiniGameLobby?.(lobby));
-    this.socket.on('minigame:snapshot', (snapshot) => this.listeners.onMiniGameSnapshot?.(snapshot));
-    this.socket.on('minigame:meme_audio', (event) => this.listeners.onMiniGameMemeAudio?.(event));
-    this.socket.on('minigame:fx', (event) => this.listeners.onMiniGameFx?.(event));
 
     this.socket.on('server:pong', (payload) => {
       const now = Date.now();
@@ -423,9 +426,13 @@ export class NetworkClient {
     );
   }
 
-  sendEmote(emote: PartyEmote, groupId?: string): Promise<RoomActionResult<EmoteBroadcastEvent>> {
+  sendEmote(
+    emote: PartyEmote,
+    groupId?: string,
+    targetPlayerId?: string,
+  ): Promise<RoomActionResult<EmoteBroadcastEvent>> {
     return this.emitAction((socket, cb) =>
-      socket.emit('emote:send', { emote, groupId, eventId: makeEventId('emt') }, cb),
+      socket.emit('emote:send', { emote, groupId, targetPlayerId, eventId: makeEventId('emt') }, cb),
     );
   }
 
@@ -439,58 +446,22 @@ export class NetworkClient {
     return this.emitAction((socket, cb) => socket.emit('seat:toggle', { seatId }, cb));
   }
 
-  openMiniGameLobby(): Promise<RoomActionResult<InfestedCakeLobbySnapshot>> {
+  spinBottle(): Promise<RoomActionResult<BottleState>> {
     return this.emitAction((socket, cb) =>
-      socket.emit('minigame:open_lobby', { miniGameId: 'infested_cake' }, cb),
+      socket.emit('bottle:spin', { eventId: makeEventId('btl') }, cb),
     );
   }
 
-  joinMiniGameLobby(): Promise<RoomActionResult<InfestedCakeLobbySnapshot>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:join_lobby', cb));
+  controlMinibar(action: MinibarAction): Promise<RoomActionResult<MinibarActionResult>> {
+    return this.emitAction((socket, cb) =>
+      socket.emit('minibar:control', { action, eventId: makeEventId('bar') }, cb),
+    );
   }
 
-  leaveMiniGameLobby(): Promise<RoomActionResult<InfestedCakeLobbySnapshot | null>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:leave_lobby', cb));
-  }
-
-  selectMiniGameAbility(ability: SurvivorAbility): Promise<RoomActionResult<InfestedCakeLobbySnapshot>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:select_ability', { ability }, cb));
-  }
-
-  startMiniGame(): Promise<RoomActionResult<InfestedCakeMatchSnapshot>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:start', cb));
-  }
-
-  cancelMiniGameLobby(): Promise<RoomActionResult<{ cancelled: boolean }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:cancel_lobby', cb));
-  }
-
-  miniGameThrow(aimX?: number, aimY?: number): Promise<RoomActionResult<{ thrown: boolean }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:throw', { aimX, aimY }, cb));
-  }
-
-  miniGameInteract(): Promise<RoomActionResult<{ action: string }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:interact', cb));
-  }
-
-  miniGameRevive(active: boolean, targetId?: string): Promise<RoomActionResult<{ reviving: boolean }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:revive', { active, targetId }, cb));
-  }
-
-  miniGameAbility(): Promise<RoomActionResult<{ used: boolean }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:ability', cb));
-  }
-
-  miniGameEmote(emote: TeasingEmote): Promise<RoomActionResult<{ emote: TeasingEmote }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:emote', { emote }, cb));
-  }
-
-  miniGamePlayAgain(): Promise<RoomActionResult<InfestedCakeLobbySnapshot>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:play_again', cb));
-  }
-
-  miniGameReturnToParty(): Promise<RoomActionResult<{ returned: boolean }>> {
-    return this.emitAction((socket, cb) => socket.emit('minigame:return_to_party', cb));
+  useToilet(): Promise<RoomActionResult<ToiletFlushedEvent>> {
+    return this.emitAction((socket, cb) =>
+      socket.emit('toilet:use', { eventId: makeEventId('wc') }, cb),
+    );
   }
 
   private emitAction<T>(

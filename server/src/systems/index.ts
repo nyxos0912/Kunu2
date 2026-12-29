@@ -6,3 +6,4 @@ export * from './BalloonSystem.ts';
 export * from './CakeSystem.ts';
 export * from './ProjectileSystem.ts';
 export * from './GiftSystem.ts';
+export * from './BottleSystem.ts';

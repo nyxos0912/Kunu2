@@ -22,40 +22,19 @@ function clamp(value: number, min: number, max: number): number {
  * clamps inside world boundaries, and bounds DPR backing buffer size.
  */
 export class Camera {
-  private readonly defaultWorldWidth: number;
-  private readonly defaultWorldHeight: number;
-  private worldWidth: number;
-  private worldHeight: number;
-  private fitArena = false;
+  private readonly worldWidth: number;
+  private readonly worldHeight: number;
   private readonly maxDpr: number;
   private centerX: number;
   private centerY: number;
   private initialized = false;
 
   constructor(worldWidth: number, worldHeight: number, maxDpr = 2) {
-    this.defaultWorldWidth = worldWidth;
-    this.defaultWorldHeight = worldHeight;
     this.worldWidth = worldWidth;
     this.worldHeight = worldHeight;
     this.maxDpr = maxDpr;
     this.centerX = worldWidth * 0.5;
     this.centerY = worldHeight * 0.5;
-  }
-
-  setArenaMode(active: boolean, width = 896, height = 576): void {
-    if (active) {
-      if (!this.fitArena || this.worldWidth !== width || this.worldHeight !== height) {
-        this.fitArena = true;
-        this.worldWidth = width;
-        this.worldHeight = height;
-        this.initialized = false;
-      }
-    } else if (this.fitArena) {
-      this.fitArena = false;
-      this.worldWidth = this.defaultWorldWidth;
-      this.worldHeight = this.defaultWorldHeight;
-      this.initialized = false;
-    }
   }
 
   /**
@@ -64,14 +43,6 @@ export class Camera {
    */
   private computeZoom(containerWidth: number, containerHeight: number): number {
     const shortest = Math.min(containerWidth, containerHeight);
-    if (this.fitArena) {
-      // Desktop: fit the compact 896x576 arena comfortably on screen.
-      if (containerWidth >= 900 && containerHeight >= 520) {
-        return Math.min(containerWidth / this.worldWidth, containerHeight / this.worldHeight) * 0.96;
-      }
-      // Mobile/small viewport: follow camera clamped to arena bounds.
-      return clamp(shortest / 320, 1.0, 1.5);
-    }
     if (containerWidth < 640 || shortest < 460) {
       // Mobile / Android portrait or landscape: cozy zoomed view around the player
       return clamp(shortest / 285, 1.32, 1.75);

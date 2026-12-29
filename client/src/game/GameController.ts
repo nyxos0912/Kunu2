@@ -3,11 +3,13 @@ import {
   EMOTE_META,
   PARTY_ROOM_WORLD,
   PARTY_ZONES,
+  TOILET_FLUSH_ANIM_MS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   getBanquetCandleAnchors,
   getEffectiveChillIntensity,
   getFireplaceWarmthAt,
+  getToiletAnchor,
   isRoomInCompleteDarkness,
   type CandleTargetId,
   type DjAction,
@@ -118,6 +120,7 @@ export class GameController {
   private readonly throwAnimByPlayer = new Map<string, number>();
   private readonly hitFlashByPlayer = new Map<string, number>();
   private readonly slapRecoilByPlayer = new Map<string, { until: number; dirX: number; dirY: number }>();
+  private toiletFlushUntil = 0;
   private smoothedLocalChill = 0;
   private lastReportedLocalChill = -1;
   private lastReportedWarmingByFire = false;
@@ -359,6 +362,132 @@ export class GameController {
           this.entityManager.applySnapshot(this.latestSnapshot);
           this.callbacks.onSnapshot(this.latestSnapshot);
         }
+      },
+      onBottleState: (state) => {
+        if (this.latestSnapshot) {
+          const prev = this.latestSnapshot.bottle;
+          if (state.isSpinning && (!prev?.isSpinning || state.revision !== prev.revision)) {
+            this.audio.playSfx('bottle_spin');
+          }
+          this.latestSnapshot = { ...this.latestSnapshot, bottle: state };
+          this.callbacks.onSnapshot(this.latestSnapshot);
+        }
+      },
+      onBottleLanded: (event) => {
+        this.audio.playSfx('bottle_land');
+        if (this.latestSnapshot) {
+          this.latestSnapshot = { ...this.latestSnapshot, bottle: event.bottle };
+          this.callbacks.onSnapshot(this.latestSnapshot);
+        }
+        if (event.taggedPlayerId && event.taggedPlayerName) {
+          const target = this.latestSnapshot?.players.find((p) => p.id === event.taggedPlayerId);
+          if (target) {
+            this.renderer.spawnBurst(
+              target.position.x,
+              target.position.y - 26,
+              ['#ffe073', '#ff758f', '#66e0ff', '#fff5dc'],
+              22,
+              140,
+            );
+            this.renderer.spawnImpactText(
+              target.position.x,
+              target.position.y - 38,
+              `${event.tagLabel}!`,
+              '#ffe073',
+            );
+          }
+          if (event.taggedPlayerId === this.localPlayerId) {
+            triggerHaptic('celebrate');
+          }
+          this.callbacks.onBannerToast({
+            title: `Bottle landed on ${event.taggedPlayerName}!`,
+            subtitle: `Tagged: ${event.tagLabel}`,
+            tone: 'fun',
+          });
+        } else {
+          this.callbacks.onBannerToast({
+            title: 'Bottle Stopped!',
+            subtitle: 'Empty seat — sit around the TV table & spin again!',
+            tone: 'gold',
+          });
+        }
+      },
+      onDrinkSpilled: (event) => {
+        this.audio.playSfx('spill');
+        this.renderer.spawnBurst(
+          event.spill.position.x,
+          event.spill.position.y,
+          [event.spill.color, '#c8f2ff', '#ffffff'],
+          20,
+          125,
+        );
+        this.renderer.spawnImpactText(
+          event.spill.position.x,
+          event.spill.position.y - 22,
+          'SPLASH!',
+          '#bfefff',
+        );
+        if (this.latestSnapshot) {
+          const existing = this.latestSnapshot.drinkSpills ?? [];
+          if (!existing.some((s) => s.id === event.spill.id)) {
+            this.latestSnapshot = {
+              ...this.latestSnapshot,
+              drinkSpills: [...existing, event.spill],
+            };
+            this.callbacks.onSnapshot(this.latestSnapshot);
+          }
+        }
+      },
+      onPlayerSlipped: (event) => {
+        this.audio.playSfx('slip');
+        this.renderer.spawnBurst(
+          event.position.x,
+          event.position.y - 6,
+          ['#bceeff', '#ffffff', '#7fd4f5'],
+          16,
+          120,
+        );
+        this.renderer.spawnImpactText(
+          event.position.x,
+          event.position.y - 34,
+          'SLIP!',
+          '#c9f2ff',
+        );
+        if (event.playerId === this.localPlayerId) {
+          this.renderer.triggerScreenShake(7, 210);
+          triggerHaptic('hit');
+        }
+        this.callbacks.onBannerToast({
+          title: `${event.playerName} slipped!`,
+          subtitle: 'Watch out for the wet floor!',
+          tone: 'fun',
+        });
+      },
+      onToiletFlushed: (event) => {
+        const anchor = getToiletAnchor();
+        this.toiletFlushUntil = Date.now() + TOILET_FLUSH_ANIM_MS;
+        this.audio.playSfx('toilet_flush');
+        this.renderer.spawnBurst(
+          anchor.x - 24,
+          anchor.y - 12,
+          ['#bceeff', '#ffffff', '#68bdd6'],
+          18,
+          110,
+        );
+        this.renderer.spawnImpactText(
+          anchor.x - 16,
+          anchor.y - 42,
+          'FLUSH!',
+          '#c9f2ff',
+        );
+        if (event.playerId === this.localPlayerId) {
+          triggerHaptic('pop');
+        }
+        this.callbacks.onBannerToast({
+          title: `${event.playerName} used the toilet!`,
+          subtitle: `Tagged as ${event.tagLabel} for 50 seconds 🚽`,
+          tone: 'fun',
+        });
       },
       onGiftReceived: (gift) => {
         this.audio.playSfx('gift_send');
@@ -866,6 +995,63 @@ export class GameController {
     }
   }
 
+  async spinBottle(): Promise<void> {
+    if (!this.inRoom || this.roomPaused) return;
+    this.audio.unlock();
+    const res = await this.network.spinBottle();
+    if (!res.ok) {
+      this.callbacks.onEventNotice(res.error.message);
+    } else {
+      triggerHaptic('pop');
+    }
+  }
+
+  async takeDrink(): Promise<void> {
+    if (!this.inRoom || this.roomPaused) return;
+    this.audio.unlock();
+    const res = await this.network.controlMinibar('take_drink');
+    if (!res.ok) {
+      this.callbacks.onEventNotice(res.error.message);
+    } else {
+      this.audio.playSfx('drink');
+      triggerHaptic('pop');
+    }
+  }
+
+  async takeSmoke(): Promise<void> {
+    if (!this.inRoom || this.roomPaused) return;
+    this.audio.unlock();
+    const res = await this.network.controlMinibar('take_smoke');
+    if (!res.ok) {
+      this.callbacks.onEventNotice(res.error.message);
+    } else {
+      this.audio.playSfx('smoke');
+      triggerHaptic('pop');
+    }
+  }
+
+  async spillDrink(): Promise<void> {
+    if (!this.inRoom || this.roomPaused) return;
+    this.audio.unlock();
+    const res = await this.network.controlMinibar('spill_drink');
+    if (!res.ok) {
+      this.callbacks.onEventNotice(res.error.message);
+    } else {
+      triggerHaptic('pop');
+    }
+  }
+
+  async useToilet(): Promise<void> {
+    if (!this.inRoom || this.roomPaused) return;
+    this.audio.unlock();
+    const res = await this.network.useToilet();
+    if (!res.ok) {
+      this.callbacks.onEventNotice(res.error.message);
+    } else {
+      triggerHaptic('pop');
+    }
+  }
+
   getDjPlaybackProgress(): { elapsedMs: number; durationMs: number; ratio: number } {
     return this.audio.getPlaybackProgress();
   }
@@ -1290,6 +1476,34 @@ export class GameController {
           this.callbacks.onEventNotice('Fridge closed — the room is warming back up.');
         }
         break;
+      case 'bottle:landed':
+        if (event.taggedPlayerName) {
+          this.callbacks.onEventNotice(
+            `${event.spunByName} spun the bottle — landed on ${event.taggedPlayerName} (${event.tagLabel})!`,
+          );
+        } else {
+          this.callbacks.onEventNotice(
+            `${event.spunByName} spun the bottle, but it pointed at an empty seat.`,
+          );
+        }
+        break;
+      case 'minibar:updated':
+        if (event.action === 'take_drink') {
+          this.callbacks.onEventNotice(`${event.playerName} grabbed a drink from the mini bar.`);
+        } else if (event.action === 'take_smoke') {
+          this.callbacks.onEventNotice(`${event.playerName} lit a smoke at the mini bar.`);
+        } else if (event.action === 'spill_drink') {
+          this.callbacks.onEventNotice(`${event.playerName} spilled their drink on the floor!`);
+        }
+        break;
+      case 'player:slipped':
+        this.callbacks.onEventNotice(`${event.playerName} slipped on the wet floor!`);
+        break;
+      case 'toilet:flushed':
+        this.callbacks.onEventNotice(
+          `${event.playerName} flushed the toilet and is tagged as ${event.tagLabel} for 50s!`,
+        );
+        break;
     }
   }
 
@@ -1399,9 +1613,11 @@ export class GameController {
           ambiance: this.latestSnapshot?.ambiance ?? null,
           balloons: this.latestSnapshot?.balloons.items ?? [],
           cake: this.latestSnapshot?.cake ?? null,
+          bottle: this.latestSnapshot?.bottle ?? null,
           gifts: this.latestSnapshot?.gifts ?? [],
           projectiles: this.latestSnapshot?.projectiles ?? [],
           floorSplats: this.latestSnapshot?.floorSplats ?? [],
+          drinkSpills: this.latestSnapshot?.drinkSpills ?? [],
           highlightedBalloonId: elig?.nearestBalloon?.id ?? null,
           emotes: this.emotes,
           prompt: elig?.desktopPrompt ?? null,
@@ -1409,6 +1625,7 @@ export class GameController {
           cakeUnlockAnimUntil: this.cakeUnlockAnimUntil,
           cakeCutAnimUntil: this.cakeCutAnimUntil,
           rabbitBandStartAt: this.rabbitBandStartAt,
+          toiletFlushUntil: this.toiletFlushUntil,
           finaleUntil: this.finaleUntil,
           aimPreview:
             this.inRoom && this.cakeAim && this.localPlayerId

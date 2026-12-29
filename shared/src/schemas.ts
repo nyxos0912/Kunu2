@@ -5,6 +5,7 @@ import {
   DJ_TRACKS,
   GIFT_MAX_PER_ROOM,
   GIFT_MESSAGE_MAX_LENGTH,
+  MAX_PLAYERS_PER_ROOM,
   PARTY_EMOTES,
   PLAYER_MAX_DT_SECONDS,
   PLAYER_NAME_MAX_LENGTH,
@@ -71,11 +72,11 @@ export const enterRoomPayloadSchema = z.object({
 
 export const lobbyStatusSchema = z.object({
   roomCode: roomCodeSchema,
-  playerCount: z.number().int().min(0),
-  maxPlayers: z.number().int().min(1),
+  playerCount: z.number().int().min(0).max(MAX_PLAYERS_PER_ROOM),
+  maxPlayers: z.number().int().min(1).max(MAX_PLAYERS_PER_ROOM),
   hasBirthdayBoy: z.boolean(),
-  friendCount: z.number().int().min(0),
-  maxFriends: z.number().int().min(1),
+  friendCount: z.number().int().min(0).max(MAX_PLAYERS_PER_ROOM),
+  maxFriends: z.number().int().min(1).max(MAX_PLAYERS_PER_ROOM),
   phase: roomPhaseSchema,
 });
 
@@ -351,6 +352,51 @@ export const seatTogglePayloadSchema = z.object({
 export const emoteSendPayloadSchema = z.object({
   emote: z.enum(PARTY_EMOTES),
   groupId: z.string().min(1).max(40).optional(),
+  targetPlayerId: z.string().min(1).max(64).optional(),
+  eventId: idempotencyEventIdSchema,
+});
+
+export const bottleStateSchema = z.object({
+  angleRad: z.number().finite(),
+  startAngleRad: z.number().finite(),
+  targetAngleRad: z.number().finite(),
+  isSpinning: z.boolean(),
+  spinStartedAt: z.number().finite().nullable(),
+  spinDurationMs: z.number().finite().positive(),
+  spunByPlayerId: z.string().max(64).nullable(),
+  spunByName: z.string().max(64).nullable(),
+  selectedSeatId: z.string().max(64).nullable(),
+  taggedPlayerId: z.string().max(64).nullable(),
+  taggedPlayerName: z.string().max(64).nullable(),
+  tagLabel: z.string().max(32),
+  taggedUntil: z.number().finite().nullable(),
+  revision: z.number().int().min(0),
+});
+
+export const bottleSpinPayloadSchema = z.object({
+  eventId: idempotencyEventIdSchema,
+});
+
+export const drinkSpillSchema = z.object({
+  id: z.string().min(1).max(64),
+  position: vec2Schema,
+  radius: z.number().finite().positive().max(80),
+  color: z.string().min(4).max(32),
+  createdById: z.string().min(1).max(64),
+  createdByName: z.string().min(1).max(64),
+  createdAt: z.number().finite(),
+  expiresAt: z.number().finite(),
+  seed: z.number().finite(),
+});
+
+export const minibarActionSchema = z.enum(['take_drink', 'take_smoke', 'spill_drink']);
+
+export const minibarControlPayloadSchema = z.object({
+  action: minibarActionSchema,
+  eventId: idempotencyEventIdSchema,
+});
+
+export const toiletUsePayloadSchema = z.object({
   eventId: idempotencyEventIdSchema,
 });
 
@@ -358,10 +404,10 @@ export const roomSnapshotSchema = z.object({
   code: roomCodeSchema,
   phase: roomPhaseSchema,
   pausedReason: z.string().max(160).nullable(),
-  maxPlayers: z.number().int().min(1),
+  maxPlayers: z.number().int().min(1).max(MAX_PLAYERS_PER_ROOM),
   tick: z.number().int().min(0),
   serverTime: z.number().finite(),
-  players: z.array(playerSnapshotSchema),
+  players: z.array(playerSnapshotSchema).max(MAX_PLAYERS_PER_ROOM),
   dj: djStateSchema,
   tv: tvStateSchema,
   ambiance: ambianceStateSchema.optional(),
@@ -370,6 +416,8 @@ export const roomSnapshotSchema = z.object({
   gifts: z.array(giftSummarySchema).max(GIFT_MAX_PER_ROOM),
   projectiles: z.array(cakeBallSnapshotSchema).max(32),
   floorSplats: z.array(cakeFloorSplatSchema).max(32).optional(),
+  drinkSpills: z.array(drinkSpillSchema).max(32).optional(),
+  bottle: bottleStateSchema.optional(),
   finaleTriggeredAt: z.number().finite().nullable(),
 });
 
@@ -512,6 +560,37 @@ export const gameEventSchema = z.discriminatedUnion('type', [
     type: z.literal('fridge:chill'),
     roomCode: roomCodeSchema,
     active: z.boolean(),
+    timestamp: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal('bottle:landed'),
+    roomCode: roomCodeSchema,
+    taggedPlayerId: z.string().max(64).nullable(),
+    taggedPlayerName: z.string().max(64).nullable(),
+    tagLabel: z.string().max(32),
+    spunByName: z.string().max(64),
+    timestamp: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal('minibar:updated'),
+    roomCode: roomCodeSchema,
+    action: minibarActionSchema,
+    playerName: playerNameSchema,
+    timestamp: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal('player:slipped'),
+    roomCode: roomCodeSchema,
+    playerId: z.string().min(1).max(64),
+    playerName: playerNameSchema,
+    timestamp: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal('toilet:flushed'),
+    roomCode: roomCodeSchema,
+    playerId: z.string().min(1).max(64),
+    playerName: playerNameSchema,
+    tagLabel: z.string().min(1).max(32),
     timestamp: z.number().finite(),
   }),
 ]);

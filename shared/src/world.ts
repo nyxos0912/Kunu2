@@ -27,7 +27,12 @@ export type FurnitureKind =
   | 'bookshelf'
   | 'fireplace'
   | 'grandfather_clock'
+  | 'mini_bar'
   | 'sofa_lounge'
+  | 'tv_sofa_north'
+  | 'tv_sofa_south'
+  | 'tv_sofa_west'
+  | 'tv_sofa_east'
   | 'loveseat_east'
   | 'coffee_table'
   | 'round_table'
@@ -40,7 +45,8 @@ export type FurnitureKind =
   | 'floor_lamp'
   | 'record_stand'
   | 'tv_stand'
-  | 'cake_fridge';
+  | 'cake_fridge'
+  | 'toilet';
 
 export interface FurnitureProp {
   id: string;
@@ -214,10 +220,10 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
       borderColor: '#d9a45b',
       accentColor: '#f2e0c2',
     },
-    // Zone 4: West fireside Social Area lounge rug
+    // Zone 4: West fireside Social Area 4-seat bottle lounge rug (centered below TV)
     {
       id: 'rug_lounge_west',
-      rect: { x: 96, y: 468, width: 292, height: 268 },
+      rect: { x: 68, y: 464, width: 304, height: 264 },
       primaryColor: '#375852',
       borderColor: '#c9a66b',
       accentColor: '#e8d7b9',
@@ -277,10 +283,10 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
       sortY: 132,
     },
     {
-      id: 'clock_north_left',
-      kind: 'grandfather_clock',
-      rect: { x: 626, y: 36, width: 46, height: 108 },
-      collider: { x: 630, y: 98, width: 38, height: 40 },
+      id: 'mini_bar_north',
+      kind: 'mini_bar',
+      rect: { x: 590, y: 38, width: 118, height: 106 },
+      collider: { x: 594, y: 96, width: 110, height: 42 },
       sortY: 138,
     },
     {
@@ -441,25 +447,46 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
       sortY: 424,
     },
     {
-      id: 'sofa_west_main',
-      kind: 'sofa_lounge',
-      rect: { x: 120, y: 500, width: 164, height: 64 },
-      collider: { x: 124, y: 510, width: 156, height: 46 },
-      sortY: 558,
+      id: 'tv_sofa_north',
+      kind: 'tv_sofa_north',
+      rect: { x: 186, y: 478, width: 68, height: 60 },
+      collider: { x: 192, y: 488, width: 56, height: 42 },
+      sortY: 534,
+    },
+    {
+      id: 'tv_sofa_west',
+      kind: 'tv_sofa_west',
+      rect: { x: 86, y: 556, width: 58, height: 64 },
+      collider: { x: 90, y: 566, width: 50, height: 46 },
+      sortY: 616,
     },
     {
       id: 'coffee_table_west',
       kind: 'coffee_table',
-      rect: { x: 148, y: 632, width: 108, height: 48 },
-      collider: { x: 152, y: 638, width: 100, height: 34 },
-      sortY: 672,
+      rect: { x: 164, y: 565, width: 112, height: 58 },
+      collider: { x: 168, y: 573, width: 104, height: 42 },
+      sortY: 618,
     },
     {
-      id: 'armchair_west_south',
-      kind: 'armchair',
-      rect: { x: 302, y: 586, width: 64, height: 62 },
-      collider: { x: 308, y: 598, width: 52, height: 42 },
-      sortY: 642,
+      id: 'tv_sofa_east',
+      kind: 'tv_sofa_east',
+      rect: { x: 296, y: 556, width: 58, height: 64 },
+      collider: { x: 300, y: 566, width: 50, height: 46 },
+      sortY: 616,
+    },
+    {
+      id: 'tv_sofa_south',
+      kind: 'tv_sofa_south',
+      rect: { x: 186, y: 652, width: 68, height: 58 },
+      collider: { x: 192, y: 660, width: 56, height: 42 },
+      sortY: 706,
+    },
+    {
+      id: 'toilet_west',
+      kind: 'toilet',
+      rect: { x: 34, y: 736, width: 92, height: 88 },
+      collider: { x: 34, y: 746, width: 66, height: 50 },
+      sortY: 800,
     },
     {
       id: 'loveseat_east_mid',
@@ -587,9 +614,9 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
     {
       id: 'lamp_sw_lounge',
       kind: 'floor_lamp',
-      rect: { x: 64, y: 500, width: 32, height: 64 },
-      collider: { x: 70, y: 540, width: 20, height: 18 },
-      sortY: 558,
+      rect: { x: 52, y: 446, width: 32, height: 64 },
+      collider: { x: 58, y: 486, width: 20, height: 18 },
+      sortY: 504,
     },
     {
       id: 'lamp_se_gifts',
@@ -599,15 +626,56 @@ export const PARTY_ROOM_WORLD: WorldDefinition = {
       sortY: 694,
     },
   ],
-  // Four spacious spawn positions around the southern central foyer facing the Cake Table at (800, 480)
+  // Spacious spawn positions around the southern central foyer facing the Cake Table at (800, 480)
   spawnPoints: [
     { x: 800, y: 626 },
     { x: 704, y: 664 },
     { x: 896, y: 664 },
     { x: 800, y: 724 },
+    { x: 640, y: 626 },
+    { x: 960, y: 626 },
+    { x: 620, y: 716 },
+    { x: 980, y: 716 },
+    { x: 720, y: 760 },
+    { x: 880, y: 760 },
+    { x: 800, y: 792 },
   ],
 };
 
 export const WORLD_FURNITURE_COLLIDERS: readonly Rect[] = PARTY_ROOM_WORLD.furniture
   .map((item) => item.collider)
   .filter((rect): rect is Rect => rect !== null);
+
+export const BOTTLE_LOUNGE_SEAT_IDS = [
+  'tv_sofa_north_seat',
+  'tv_sofa_east_seat',
+  'tv_sofa_south_seat',
+  'tv_sofa_west_seat',
+] as const;
+
+export function getBottleTableCenter(): Vec2 {
+  const table = PARTY_ROOM_WORLD.furniture.find((item) => item.id === 'coffee_table_west');
+  if (table) {
+    return {
+      x: table.rect.x + table.rect.width * 0.5,
+      y: table.rect.y + 23,
+    };
+  }
+  return { x: 220, y: 588 };
+}
+
+export function getMiniBarAnchor(): Vec2 {
+  const bar = PARTY_ROOM_WORLD.furniture.find((item) => item.kind === 'mini_bar');
+  if (bar) {
+    return { x: bar.rect.x + bar.rect.width * 0.5, y: bar.rect.y + bar.rect.height };
+  }
+  return { x: 649, y: 144 };
+}
+
+export function getToiletAnchor(): Vec2 {
+  const toilet = PARTY_ROOM_WORLD.furniture.find((item) => item.kind === 'toilet');
+  if (toilet) {
+    return { x: toilet.rect.x + toilet.rect.width - 14, y: toilet.rect.y + toilet.rect.height * 0.62 };
+  }
+  return { x: 112, y: 790 };
+}

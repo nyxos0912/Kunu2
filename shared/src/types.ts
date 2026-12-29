@@ -1,12 +1,4 @@
 import type { PartyEmote } from './constants.ts';
-import type {
-  InfestedCakeFxEvent,
-  InfestedCakeLobbySnapshot,
-  InfestedCakeMatchSnapshot,
-  MemeAudioEvent,
-  SurvivorAbility,
-  TeasingEmote,
-} from './minigames/infestedCake.ts';
 
 export type PlayerRole = 'birthday_boy' | 'friend';
 
@@ -81,6 +73,10 @@ export interface Player {
   seatId?: string | null;
   /** Convenience flag mirrored from seatId !== null. */
   isSitting?: boolean;
+  /** Server-authoritative slippery wet-floor momentum velocity (px/sec). */
+  slideVelocity?: Vec2;
+  /** Server epoch ms until which the player cannot slip and fall again. */
+  slipImmunityUntil?: number;
 }
 
 export interface Room {
@@ -419,6 +415,7 @@ export interface GiftOpenedEvent {
 export interface EmoteSendPayload {
   emote: PartyEmote;
   groupId?: string;
+  targetPlayerId?: string;
   eventId?: string;
 }
 
@@ -430,6 +427,8 @@ export interface EmoteBroadcastEvent {
   durationMs?: number;
   groupId?: string;
   participantIds?: string[];
+  targetPlayerId?: string;
+  targetName?: string;
   timestamp: number;
 }
 
@@ -437,6 +436,98 @@ export interface PartyFinaleEvent {
   roomCode: string;
   triggeredAt: number;
   reason: string;
+}
+
+// === SPIN THE BOTTLE ===
+
+export interface BottleState {
+  angleRad: number;
+  startAngleRad: number;
+  targetAngleRad: number;
+  isSpinning: boolean;
+  spinStartedAt: number | null;
+  spinDurationMs: number;
+  spunByPlayerId: string | null;
+  spunByName: string | null;
+  selectedSeatId: string | null;
+  taggedPlayerId: string | null;
+  taggedPlayerName: string | null;
+  tagLabel: string;
+  taggedUntil: number | null;
+  revision: number;
+}
+
+export interface BottleSpinPayload {
+  eventId?: string;
+}
+
+export interface BottleLandedEvent {
+  roomCode: string;
+  bottle: BottleState;
+  taggedPlayerId: string | null;
+  taggedPlayerName: string | null;
+  selectedSeatId: string | null;
+  tagLabel: string;
+  spunByName: string;
+  timestamp: number;
+}
+
+// === MINI BAR, DRINK SPILLS & WET FLOOR ===
+
+export interface DrinkSpill {
+  id: string;
+  position: Vec2;
+  radius: number;
+  color: string;
+  createdById: string;
+  createdByName: string;
+  createdAt: number;
+  expiresAt: number;
+  seed: number;
+}
+
+export type MinibarAction = 'take_drink' | 'take_smoke' | 'spill_drink';
+
+export interface MinibarControlPayload {
+  action: MinibarAction;
+  eventId?: string;
+}
+
+export interface MinibarActionResult {
+  action: MinibarAction;
+  bottleColor?: string;
+  spill?: DrinkSpill;
+}
+
+export interface DrinkSpilledEvent {
+  roomCode: string;
+  spill: DrinkSpill;
+  playerId: string;
+  playerName: string;
+  timestamp: number;
+}
+
+export interface PlayerSlippedEvent {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+  position: Vec2;
+  timestamp: number;
+}
+
+// === TOILET & HAGGU TAG ===
+
+export interface ToiletUsePayload {
+  eventId?: string;
+}
+
+export interface ToiletFlushedEvent {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+  tagLabel: string;
+  taggedUntil: number;
+  timestamp: number;
 }
 
 // === ROOM SNAPSHOT ===
@@ -457,6 +548,8 @@ export interface RoomSnapshot {
   gifts: GiftSummary[];
   projectiles: CakeBallSnapshot[];
   floorSplats?: CakeFloorSplat[];
+  drinkSpills?: DrinkSpill[];
+  bottle?: BottleState;
   finaleTriggeredAt: number | null;
 }
 
@@ -600,6 +693,37 @@ export type GameEvent =
       roomCode: string;
       active: boolean;
       timestamp: number;
+    }
+  | {
+      type: 'bottle:landed';
+      roomCode: string;
+      taggedPlayerId: string | null;
+      taggedPlayerName: string | null;
+      tagLabel: string;
+      spunByName: string;
+      timestamp: number;
+    }
+  | {
+      type: 'minibar:updated';
+      roomCode: string;
+      action: MinibarAction;
+      playerName: string;
+      timestamp: number;
+    }
+  | {
+      type: 'player:slipped';
+      roomCode: string;
+      playerId: string;
+      playerName: string;
+      timestamp: number;
+    }
+  | {
+      type: 'toilet:flushed';
+      roomCode: string;
+      playerId: string;
+      playerName: string;
+      tagLabel: string;
+      timestamp: number;
     };
 
 export type RoomErrorCode =
@@ -704,11 +828,12 @@ export interface ServerToClientEvents {
     position: Vec2;
     facing: FacingDirection;
   }) => void;
+  'bottle:state': (state: BottleState) => void;
+  'bottle:landed': (event: BottleLandedEvent) => void;
+  'drink:spilled': (event: DrinkSpilledEvent) => void;
+  'player:slipped': (event: PlayerSlippedEvent) => void;
+  'toilet:flushed': (event: ToiletFlushedEvent) => void;
   'party:finale': (event: PartyFinaleEvent) => void;
-  'minigame:lobby': (lobby: InfestedCakeLobbySnapshot | null) => void;
-  'minigame:snapshot': (snapshot: InfestedCakeMatchSnapshot | null) => void;
-  'minigame:meme_audio': (event: MemeAudioEvent) => void;
-  'minigame:fx': (event: InfestedCakeFxEvent) => void;
 }
 
 export interface ClientToServerEvents {
@@ -790,48 +915,16 @@ export interface ClientToServerEvents {
       result: RoomActionResult<{ seatId: string | null; position: Vec2; facing: FacingDirection }>,
     ) => void,
   ) => void;
-  'minigame:open_lobby': (
-    payload: { miniGameId: 'infested_cake' },
-    callback?: (result: RoomActionResult<InfestedCakeLobbySnapshot>) => void,
+  'bottle:spin': (
+    payload: BottleSpinPayload,
+    callback?: (result: RoomActionResult<BottleState>) => void,
   ) => void;
-  'minigame:join_lobby': (
-    callback?: (result: RoomActionResult<InfestedCakeLobbySnapshot>) => void,
+  'minibar:control': (
+    payload: MinibarControlPayload,
+    callback?: (result: RoomActionResult<MinibarActionResult>) => void,
   ) => void;
-  'minigame:leave_lobby': (
-    callback?: (result: RoomActionResult<InfestedCakeLobbySnapshot | null>) => void,
-  ) => void;
-  'minigame:select_ability': (
-    payload: { ability: SurvivorAbility },
-    callback?: (result: RoomActionResult<InfestedCakeLobbySnapshot>) => void,
-  ) => void;
-  'minigame:start': (
-    callback?: (result: RoomActionResult<InfestedCakeMatchSnapshot>) => void,
-  ) => void;
-  'minigame:cancel_lobby': (
-    callback?: (result: RoomActionResult<{ cancelled: boolean }>) => void,
-  ) => void;
-  'minigame:throw': (
-    payload: { aimX?: number; aimY?: number },
-    callback?: (result: RoomActionResult<{ thrown: boolean }>) => void,
-  ) => void;
-  'minigame:interact': (
-    callback?: (result: RoomActionResult<{ action: string }>) => void,
-  ) => void;
-  'minigame:revive': (
-    payload: { active: boolean; targetId?: string },
-    callback?: (result: RoomActionResult<{ reviving: boolean }>) => void,
-  ) => void;
-  'minigame:ability': (
-    callback?: (result: RoomActionResult<{ used: boolean }>) => void,
-  ) => void;
-  'minigame:emote': (
-    payload: { emote: TeasingEmote },
-    callback?: (result: RoomActionResult<{ emote: TeasingEmote }>) => void,
-  ) => void;
-  'minigame:play_again': (
-    callback?: (result: RoomActionResult<InfestedCakeLobbySnapshot>) => void,
-  ) => void;
-  'minigame:return_to_party': (
-    callback?: (result: RoomActionResult<{ returned: boolean }>) => void,
+  'toilet:use': (
+    payload: ToiletUsePayload,
+    callback?: (result: RoomActionResult<ToiletFlushedEvent>) => void,
   ) => void;
 }

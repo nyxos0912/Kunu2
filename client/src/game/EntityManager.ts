@@ -3,8 +3,14 @@ import {
   EFFECT_CAKE_HIT,
   EFFECT_CAKE_SMEARED,
   EFFECT_CAKE_STUNNED,
+  EFFECT_SLIDING,
+  EFFECT_SLIP_FALL,
+  EFFECT_SMOKING,
+  EFFECT_SPILLING,
   PLAYER_COLLIDER_RADIUS,
+  getDrinkBottleColor,
   getHeldSliceId,
+  hasDrinkBottle,
   hasFreshCake,
   hasGoldenKey,
   resolvePlayerCollisions,
@@ -42,6 +48,13 @@ export interface RenderableEntity {
   isStunned: boolean;
   isSitting: boolean;
   seatId: string | null;
+  hasDrinkBottle: boolean;
+  drinkBottleColor: string;
+  isSmoking: boolean;
+  isSpilling: boolean;
+  isSlipFall: boolean;
+  isSliding: boolean;
+  statusEffects: StatusEffect[];
 }
 
 interface SnapshotSample {
@@ -178,7 +191,9 @@ export class EntityManager {
     let reconciledPos: Vec2 = { x: snap.position.x, y: snap.position.y };
     let reconciledFacing = snap.facing;
 
-    const serverStunned = snap.statusEffects.some((e) => e.effectType === EFFECT_CAKE_STUNNED);
+    const serverStunned = snap.statusEffects.some(
+      (e) => e.effectType === EFFECT_CAKE_STUNNED || e.effectType === EFFECT_SLIP_FALL,
+    );
     const serverSitting = Boolean(snap.isSitting ?? snap.seatId);
 
     if (!this.roomPaused && snap.connectionStatus === 'connected' && !serverStunned && !serverSitting) {
@@ -262,7 +277,9 @@ export class EntityManager {
       return null;
     }
 
-    const isStunned = entity.statusEffects.some((e) => e.effectType === EFFECT_CAKE_STUNNED);
+    const isStunned = entity.statusEffects.some(
+      (e) => e.effectType === EFFECT_CAKE_STUNNED || e.effectType === EFFECT_SLIP_FALL,
+    );
     if (isStunned) {
       return null;
     }
@@ -412,6 +429,13 @@ export class EntityManager {
         isStunned: entity.statusEffects.some((e) => e.effectType === EFFECT_CAKE_STUNNED),
         isSitting: entity.isSitting,
         seatId: entity.seatId,
+        hasDrinkBottle: hasDrinkBottle(entity.inventory),
+        drinkBottleColor: getDrinkBottleColor(entity.inventory),
+        isSmoking: entity.statusEffects.some((e) => e.effectType === EFFECT_SMOKING),
+        isSpilling: entity.statusEffects.some((e) => e.effectType === EFFECT_SPILLING),
+        isSlipFall: entity.statusEffects.some((e) => e.effectType === EFFECT_SLIP_FALL),
+        isSliding: entity.statusEffects.some((e) => e.effectType === EFFECT_SLIDING),
+        statusEffects: entity.statusEffects,
       });
     }
     return list;

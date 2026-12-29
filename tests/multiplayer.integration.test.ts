@@ -103,13 +103,12 @@ describe('Socket.IO multiplayer integration', () => {
     await server.close();
   });
 
-  it('supports unlimited friends in one room, synchronizes movement, and handles BB reconnect', async () => {
+  it('supports 11 players (1 BB + 10 Friends) in one room, synchronizes movement, rejects 12th, and handles BB reconnect', async () => {
     const c1 = await connectSocket(url);
-    const c2 = await connectSocket(url);
-    const c3 = await connectSocket(url);
-    const c4 = await connectSocket(url);
-    const c5 = await connectSocket(url);
-    clients.push(c1, c2, c3, c4, c5);
+    const friendSockets = await Promise.all(Array.from({ length: 10 }, () => connectSocket(url)));
+    const c12 = await connectSocket(url);
+    clients.push(c1, ...friendSockets, c12);
+    const c2 = friendSockets[0];
 
     const created = await emitCreate(c1, 'Host', 'birthday_boy');
     expect(created.ok).toBe(true);
@@ -121,15 +120,19 @@ describe('Socket.IO multiplayer integration', () => {
     expect(dupBb.ok).toBe(false);
     if (!dupBb.ok) expect(dupBb.error.code).toBe('ROLE_TAKEN');
 
-    // Join 4 Friends (exceeds old 4-player cap)
-    const j2 = await emitJoin(c2, roomCode, 'Ben', 'friend');
-    const j3 = await emitJoin(c3, roomCode, 'Chloe', 'friend');
-    const j4 = await emitJoin(c4, roomCode, 'Dev', 'friend');
-    const j5 = await emitJoin(c5, roomCode, 'Fifth', 'friend');
-    expect(j2.ok && j3.ok && j4.ok && j5.ok).toBe(true);
-    if (!j2.ok || !j3.ok || !j4.ok || !j5.ok) return;
+    // Join 10 Friends
+    for (let i = 0; i < friendSockets.length; i++) {
+      const joined = await emitJoin(friendSockets[i], roomCode, `Friend ${i + 1}`, 'friend');
+      expect(joined.ok).toBe(true);
+      if (!joined.ok) return;
+    }
 
-    // Synchronized movement: Host moves right and Friend 2 observes the updated position.
+    // 12th player rejected
+    const full = await emitJoin(c12, roomCode, 'Twelfth', 'friend');
+    expect(full.ok).toBe(false);
+    if (!full.ok) expect(full.error.code).toBe('ROOM_FULL');
+
+    // Synchronized movement: Host moves right and Friend 1 observes the updated position.
     const startX = created.data.snapshot.players[0].position.x;
     const movePromise = waitForSnapshot(c2, (snap) => {
       const host = snap.players.find((p) => p.id === created.data.playerId);
@@ -147,7 +150,7 @@ describe('Socket.IO multiplayer integration', () => {
     }
 
     const syncedSnap = await movePromise;
-    expect(syncedSnap.players).toHaveLength(5);
+    expect(syncedSnap.players).toHaveLength(11);
     const syncedHost = syncedSnap.players.find((p) => p.id === created.data.playerId)!;
     expect(syncedHost.position.x).toBeGreaterThan(startX + 10);
 
@@ -178,10 +181,9 @@ describe('Socket.IO multiplayer integration', () => {
 
     // Leave all clients -> room automatically cleaned up
     await new Promise<void>((resolve) => c1Rejoined.emit('room:leave', () => resolve()));
-    await new Promise<void>((resolve) => c2.emit('room:leave', () => resolve()));
-    await new Promise<void>((resolve) => c3.emit('room:leave', () => resolve()));
-    await new Promise<void>((resolve) => c4.emit('room:leave', () => resolve()));
-    await new Promise<void>((resolve) => c5.emit('room:leave', () => resolve()));
+    for (const friendSock of friendSockets) {
+      await new Promise<void>((resolve) => friendSock.emit('room:leave', () => resolve()));
+    }
     expect(server.socketRuntime.roomManager.getRoomCount()).toBe(0);
   });
 

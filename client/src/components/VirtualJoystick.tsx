@@ -1,118 +1,66 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 interface VirtualJoystickProps {
   onChange: (x: number, y: number) => void;
   disabled?: boolean;
 }
 
-const MAX_RADIUS = 44;
-const DEAD_ZONE = 0.08;
-const EMIT_EPSILON = 0.012;
+const MAX_RADIUS = 42;
+const DEAD_ZONE = 0.14;
 
 /**
- * Low-latency analog virtual joystick using Pointer Events with cached geometry,
- * direct GPU transform writes (zero React re-renders during drag), and independent
- * pointerId capture so dragging never interferes with simultaneous action buttons.
+ * Analog virtual joystick using Pointer Events exclusively with independent
+ * pointerId tracking and pointer capture so dragging never interferes with
+ * other simultaneous controls (e.g. pressing CAKE while moving).
  */
 export function VirtualJoystick({ onChange, disabled = false }: VirtualJoystickProps) {
   const baseRef = useRef<HTMLDivElement | null>(null);
-  const knobRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
-  const centerRef = useRef<{ x: number; y: number } | null>(null);
-  const lastEmittedRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
-
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  const setKnobTransform = useCallback((x: number, y: number) => {
-    const knob = knobRef.current;
-    if (knob) {
-      knob.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    }
-  }, []);
-
-  const cacheCenter = useCallback(() => {
-    const base = baseRef.current;
-    if (!base) return null;
-    const rect = base.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    const center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-    centerRef.current = center;
-    return center;
-  }, []);
-
-  useEffect(() => {
-    const clearCache = () => {
-      centerRef.current = null;
-    };
-    window.addEventListener('resize', clearCache);
-    window.addEventListener('orientationchange', clearCache);
-    return () => {
-      window.removeEventListener('resize', clearCache);
-      window.removeEventListener('orientationchange', clearCache);
-    };
-  }, []);
-
-  const emitIfChanged = useCallback((vx: number, vy: number, force = false) => {
-    const prev = lastEmittedRef.current;
-    if (
-      force ||
-      Math.abs(vx - prev.x) >= EMIT_EPSILON ||
-      Math.abs(vy - prev.y) >= EMIT_EPSILON
-    ) {
-      lastEmittedRef.current = { x: vx, y: vy };
-      onChangeRef.current(vx, vy);
-    }
-  }, []);
 
   const updateFromClientPoint = useCallback(
     (clientX: number, clientY: number) => {
-      const center = centerRef.current ?? cacheCenter();
-      if (!center) return;
-      const dx = clientX - center.x;
-      const dy = clientY - center.y;
+      const base = baseRef.current;
+      if (!base) return;
+      const rect = base.getBoundingClientRect();
+      const centerX = rect.left + rect.width * 0.5;
+      const centerY = rect.top + rect.height * 0.5;
+      const dx = clientX - centerX;
+      const dy = clientY - centerY;
       const dist = Math.hypot(dx, dy);
-      if (dist <= 0.001) {
-        setKnobTransform(0, 0);
-        emitIfChanged(0, 0);
-        return;
-      }
+      const clampedDist = Math.min(dist, MAX_RADIUS);
+      const angle = dist > 0.001 ? Math.atan2(dy, dx) : 0;
+      const offsetX = dist > 0.001 ? Math.cos(angle) * clampedDist : 0;
+      const offsetY = dist > 0.001 ? Math.sin(angle) * clampedDist : 0;
 
-      const clampedDist = dist > MAX_RADIUS ? MAX_RADIUS : dist;
-      const invDist = 1 / dist;
-      const dirX = dx * invDist;
-      const dirY = dy * invDist;
-
-      setKnobTransform(dirX * clampedDist, dirY * clampedDist);
+      setKnobOffset({ x: offsetX, y: offsetY });
 
       const normMag = clampedDist / MAX_RADIUS;
       if (normMag < DEAD_ZONE) {
-        emitIfChanged(0, 0);
+        onChange(0, 0);
         return;
       }
 
-      // Smooth remapping from [DEAD_ZONE..1] to [0..1] for responsive 360° control
+      // Smooth remapping from [DEAD_ZONE..1] to [0..1] for responsive 8-direction movement
       const remapped = (normMag - DEAD_ZONE) / (1 - DEAD_ZONE);
-      emitIfChanged(dirX * remapped, dirY * remapped);
+      onChange(Math.cos(angle) * remapped, Math.sin(angle) * remapped);
     },
-    [cacheCenter, emitIfChanged, setKnobTransform],
+    [onChange],
   );
 
   const resetStick = useCallback(() => {
     pointerIdRef.current = null;
-    centerRef.current = null;
     setActive(false);
-    setKnobTransform(0, 0);
-    emitIfChanged(0, 0, true);
-  }, [emitIfChanged, setKnobTransform]);
+    setKnobOffset({ x: 0, y: 0 });
+    onChange(0, 0);
+  }, [onChange]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled || pointerIdRef.current !== null) return;
     event.preventDefault();
     event.stopPropagation();
     pointerIdRef.current = event.pointerId;
-    cacheCenter();
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -162,9 +110,9 @@ export function VirtualJoystick({ onChange, disabled = false }: VirtualJoystickP
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onLostPointerCapture={handleLostPointerCapture}
-        className={`touch-control relative flex h-[116px] w-[116px] items-center justify-center rounded-full border-2 landscape:h-[108px] landscape:w-[108px] ${
+        className={`touch-control relative flex h-28 w-28 items-center justify-center rounded-full border-2 transition-colors landscape:h-[104px] landscape:w-[104px] ${
           active
-            ? 'border-[#f2c14e]/95 bg-[#241610]/78'
+            ? 'border-[#f2c14e]/90 bg-[#241610]/72'
             : 'border-[#c89854]/60 bg-[#1f130d]/55'
         } backdrop-blur-[2px] ${disabled ? 'opacity-40' : ''}`}
       >
@@ -189,19 +137,20 @@ export function VirtualJoystick({ onChange, disabled = false }: VirtualJoystickP
         {/* Inner dead-zone ring */}
         <span
           aria-hidden="true"
-          className="pointer-events-none h-9 w-9 rounded-full border border-[#e6be78]/25"
+          className="pointer-events-none h-10 w-10 rounded-full border border-[#e6be78]/25"
         />
 
-        {/* Draggable thumb knob (GPU-composited direct transform for zero drag lag) */}
+        {/* Draggable thumb knob */}
         <div
-          ref={knobRef}
           aria-hidden="true"
-          className={`pointer-events-none absolute h-[52px] w-[52px] rounded-full border-2 shadow-lg will-change-transform ${
+          style={{
+            transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)`,
+          }}
+          className={`pointer-events-none absolute h-12 w-12 rounded-full border-2 shadow-lg transition-colors ${
             active
               ? 'border-[#ffe5a3] bg-[#d98c37]'
               : 'border-[#e6be78]/90 bg-[#8d522f]/90'
           }`}
-          style={{ transform: 'translate3d(0px, 0px, 0)' }}
         />
       </div>
     </div>

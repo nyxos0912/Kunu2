@@ -1,16 +1,34 @@
 import crypto from 'node:crypto';
 import {
   BIRTHDAY_BOY_COLOR,
+  BOTTLE_TAG_DURATION_MS,
+  BOTTLE_TAG_LABEL,
   CAKE_KNOCKBACK_DAMPING,
   COOLDOWN_BALLOON_POP_MS,
+  COOLDOWN_BOTTLE_SPIN_MS,
   COOLDOWN_CAKE_ACTION_MS,
   COOLDOWN_DJ_MS,
   COOLDOWN_EMOTE_MS,
+  COOLDOWN_SLAP_MS,
   COOLDOWN_GIFT_MS,
   COOLDOWN_THROW_MS,
   COOLDOWN_AMBIANCE_MS,
   COOLDOWN_FRIDGE_MS,
+  COOLDOWN_MINIBAR_MS,
+  COOLDOWN_SPILL_MS,
+  COOLDOWN_TOILET_MS,
   COOLDOWN_TV_MS,
+  DRINK_BOTTLE_COLORS,
+  DRINK_SPILL_ANIM_MS,
+  DRINK_SPILL_DURATION_MS,
+  DRINK_SPILL_MAX_ACTIVE,
+  DRINK_SPILL_RADIUS,
+  EFFECT_BOTTLE_TAGGED,
+  EFFECT_SLIDING,
+  EFFECT_SLIP_FALL,
+  EFFECT_SMOKING,
+  EFFECT_SPILLING,
+  EFFECT_TOILET_TAGGED,
   EMOTE_META,
   FRIEND_COLORS,
   INPUT_BUFFER_MAX_PER_TICK,
@@ -18,6 +36,8 @@ import {
   INTERACTION_RANGE_COUPLE_DANCE,
   INTERACTION_RANGE_GROUP_DANCE,
   INTERACTION_RANGE_PLAYER,
+  INTERACTION_RANGE_SLAP,
+  ITEM_TYPE_DRINK_BOTTLE,
   ITEM_TYPE_FRESH_CAKE,
   MAIN_ROOM_CODE,
   MAX_FRIENDS_PER_ROOM,
@@ -30,13 +50,29 @@ import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   SIMULATION_TICK_RATE,
+  SLIP_CHECK_CHANCE_PER_SEC,
+  SLIP_FALL_DURATION_MS,
+  SLIP_IMMUNITY_MS,
+  SLIP_SLIDE_DRY_DAMPING,
+  SLIP_SLIDE_SPEED,
+  SLIP_SLIDE_WET_DAMPING,
+  SMOKE_EFFECT_DURATION_MS,
+  TOILET_TAG_DURATION_MS,
+  TOILET_TAG_LABEL,
+  distanceBetween,
   findNearestSeat,
   findSeatById,
+  getDrinkBottleColor,
   getHeldSliceId,
+  hasDrinkBottle,
   hasFreshCake,
   isCakeTableOccupied,
+  isNearBottleTable,
   isNearFridge,
+  isNearMiniBar,
+  isNearToilet,
   isNearZone,
+  isPointInDrinkSpill,
   isWithinRange,
   resolveFurnitureCollisions,
   resolvePlayerCollisions,
@@ -45,6 +81,8 @@ import {
   type AmbianceAction,
   type AmbianceState,
   type BalloonPoppedEvent,
+  type BottleLandedEvent,
+  type BottleState,
   type CakeBallHitEvent,
   type CakeBallSnapshot,
   type CakeCutEvent,
@@ -57,37 +95,37 @@ import {
   type CandleTargetId,
   type DjAction,
   type DjState,
+  type DrinkSpill,
+  type DrinkSpilledEvent,
   type EmoteBroadcastEvent,
   type FacingDirection,
   type GameEvent,
   type GiftOpenedEvent,
   type GiftSummary,
-  type InfestedCakeFxEvent,
-  type InfestedCakeLobbySnapshot,
-  type InfestedCakeMatchSnapshot,
   type LightingMode,
   type LobbyStatus,
-  type MemeAudioEvent,
+  type MinibarAction,
+  type MinibarActionResult,
   type PartyEmote,
   type PartyFinaleEvent,
   type Player,
   type PlayerInput,
   type PlayerRole,
+  type PlayerSlippedEvent,
   type PlayerSnapshot,
   type Room,
   type RoomActionResult,
   type RoomSnapshot,
   type SessionJoinedData,
-  type SurvivorAbility,
-  type TeasingEmote,
+  type ToiletFlushedEvent,
   type TvAction,
   type TvState,
   type Vec2,
 } from '@shared/index.ts';
-import { InfestedCakeMatch } from './minigames/index.ts';
 import {
   AmbianceSystem,
   BalloonSystem,
+  BottleSystem,
   CakeSystem,
   DjSystem,
   GiftSystem,
@@ -131,7 +169,8 @@ interface ManagedRoom extends Room {
   cake: CakeSystem;
   projectiles: ProjectileSystem;
   gifts: GiftSystem;
-  infestedCake: InfestedCakeMatch;
+  bottle: BottleSystem;
+  drinkSpills: DrinkSpill[];
   finaleTriggeredAt: number | null;
 }
 
@@ -165,15 +204,12 @@ export interface RoomManagerOptions {
   onGiftOpened?: (roomCode: string, event: GiftOpenedEvent) => void;
   onEmote?: (roomCode: string, event: EmoteBroadcastEvent) => void;
   onEmoteCancelled?: (roomCode: string, event: { roomCode: string; playerId: string; timestamp: number }) => void;
+  onBottleState?: (roomCode: string, state: BottleState) => void;
+  onBottleLanded?: (roomCode: string, event: BottleLandedEvent) => void;
+  onDrinkSpilled?: (roomCode: string, event: DrinkSpilledEvent) => void;
+  onPlayerSlipped?: (roomCode: string, event: PlayerSlippedEvent) => void;
+  onToiletFlushed?: (roomCode: string, event: ToiletFlushedEvent) => void;
   onFinale?: (roomCode: string, event: PartyFinaleEvent) => void;
-  onMiniGameLobby?: (roomCode: string, lobby: InfestedCakeLobbySnapshot | null) => void;
-  onMiniGameSnapshot?: (
-    roomCode: string,
-    snapshot: InfestedCakeMatchSnapshot | null,
-    participantIds: string[],
-  ) => void;
-  onMiniGameMemeAudio?: (roomCode: string, event: MemeAudioEvent, participantIds: string[]) => void;
-  onMiniGameFx?: (roomCode: string, event: InfestedCakeFxEvent, participantIds: string[]) => void;
   forcedKeyBalloonIndex?: number;
   now?: () => number;
 }
@@ -231,6 +267,8 @@ export function toRoomSnapshot(room: ManagedRoom, serverTime: number): RoomSnaps
     gifts: room.gifts.getPublicSummaries(),
     projectiles: room.projectiles.getSnapshots(serverTime),
     floorSplats: room.projectiles.getFloorSplats(serverTime),
+    drinkSpills: room.drinkSpills.filter((s) => s.expiresAt > serverTime),
+    bottle: room.bottle.getState(),
     finaleTriggeredAt: room.finaleTriggeredAt,
   };
 }
@@ -467,37 +505,8 @@ export class RoomManager {
       cake: new CakeSystem(),
       projectiles: new ProjectileSystem(),
       gifts: new GiftSystem(),
-      infestedCake: new InfestedCakeMatch({
-        now: this.now,
-        onLobbyChange: (lobby) => {
-          this.options.onMiniGameLobby?.(code, lobby);
-        },
-        onSnapshot: (snapshot, participantIds) => {
-          this.options.onMiniGameSnapshot?.(code, snapshot, participantIds);
-        },
-        onMemeAudio: (event, participantIds) => {
-          this.options.onMiniGameMemeAudio?.(code, event, participantIds);
-        },
-        onFx: (event, participantIds) => {
-          this.options.onMiniGameFx?.(code, event, participantIds);
-        },
-        onRestorePlayers: (restorations) => {
-          const targetRoom = this.rooms.get(code);
-          if (!targetRoom) return;
-          for (const { playerId, saved } of restorations) {
-            const p = targetRoom.players.get(playerId);
-            if (!p) continue;
-            p.position = { ...saved.position };
-            p.facing = saved.facing;
-            p.seatId = saved.seatId;
-            p.isSitting = Boolean(saved.seatId);
-            p.velocity = { x: 0, y: 0 };
-            p.animationState = 'idle';
-          }
-          targetRoom.dirty = true;
-          this.pushImmediateSnapshot(targetRoom, this.now());
-        },
-      }),
+      bottle: new BottleSystem(),
+      drinkSpills: [],
       finaleTriggeredAt: null,
     };
 
@@ -596,7 +605,18 @@ export class RoomManager {
       };
     }
 
+    if (room.players.size >= room.maxPlayers) {
+      return {
+        ok: false,
+        error: {
+          code: 'ROOM_FULL',
+          message: `This room is full (${room.maxPlayers}/${room.maxPlayers} players).`,
+        },
+      };
+    }
+
     const hasBirthdayBoy = this.countRole(room, 'birthday_boy') > 0;
+    const friendCount = this.countRole(room, 'friend');
 
     let assignedRole: PlayerRole;
     if (requestedRole === 'birthday_boy') {
@@ -610,9 +630,31 @@ export class RoomManager {
         };
       }
       assignedRole = 'birthday_boy';
-    } else {
-      // Total friend limit is removed: any number of friends can join the party room.
+    } else if (requestedRole === 'friend') {
+      if (friendCount >= MAX_FRIENDS_PER_ROOM) {
+        return {
+          ok: false,
+          error: {
+            code: 'ROLE_TAKEN',
+            message: 'All Friend slots are filled. Select Birthday Boy to join.',
+          },
+        };
+      }
       assignedRole = 'friend';
+    } else {
+      if (friendCount < MAX_FRIENDS_PER_ROOM) {
+        assignedRole = 'friend';
+      } else if (!hasBirthdayBoy) {
+        assignedRole = 'birthday_boy';
+      } else {
+        return {
+          ok: false,
+          error: {
+            code: 'ROOM_FULL',
+            message: `This room is full (${room.maxPlayers}/${room.maxPlayers} players).`,
+          },
+        };
+      }
     }
 
     const player = this.createPlayerEntity(room, playerName, assignedRole);
@@ -704,7 +746,6 @@ export class RoomManager {
     player.velocity = { x: 0, y: 0 };
     player.animationState = 'idle';
     room.balloons.deliverPendingKeyIfEligible(player);
-    room.infestedCake.handleReconnect(player.id);
 
     this.socketToPlayer.set(socketId, { roomCode: room.code, playerId: player.id });
     this.playerToSocket.set(player.id, socketId);
@@ -775,7 +816,6 @@ export class RoomManager {
     if (inputState) {
       inputState.queue.length = 0;
     }
-    room.infestedCake.handleDisconnect(player.id);
 
     room.dirty = true;
 
@@ -826,7 +866,6 @@ export class RoomManager {
     player.seatId = null;
     player.isSitting = false;
     room.cake.releaseSliceHeldBy(playerId);
-    room.infestedCake.handlePermanentLeave(playerId);
     room.interaction.clearPlayer(playerId);
     room.players.delete(playerId);
     room.inputQueues.delete(playerId);
@@ -888,7 +927,6 @@ export class RoomManager {
       player.isSitting = false;
     }
     room.cake.releaseSliceHeldBy(binding.playerId);
-    room.infestedCake.handlePermanentLeave(binding.playerId);
     room.interaction.clearPlayer(binding.playerId);
     room.players.delete(binding.playerId);
     room.inputQueues.delete(binding.playerId);
@@ -935,7 +973,6 @@ export class RoomManager {
       room.disconnectTimers.clear();
       room.interaction.clear();
       room.projectiles.clear();
-      room.infestedCake.clearToIdle();
       this.rooms.delete(roomCode);
       return true;
     }
@@ -1658,6 +1695,7 @@ export class RoomManager {
     player.facing = seat.facing;
     player.velocity = { x: 0, y: 0 };
     player.knockbackVelocity = { x: 0, y: 0 };
+    player.slideVelocity = { x: 0, y: 0 };
     player.animationState = 'idle';
     room.dirty = true;
     const event = {
@@ -1670,6 +1708,280 @@ export class RoomManager {
     this.options.onSeatUpdated?.(room.code, event);
     this.pushImmediateSnapshot(room, now);
     return { ok: true, data: { seatId: seat.id, position: event.position, facing: event.facing } };
+  }
+
+  spinBottle(socketId: string, eventId?: string): RoomActionResult<BottleState> {
+    const ctx = this.resolveActiveActor(socketId);
+    if (!ctx.ok) return ctx;
+    const { room, player } = ctx;
+    const now = this.now();
+
+    if (room.interaction.isDuplicateEvent(eventId)) {
+      return { ok: false, error: { code: 'ALREADY_DONE', message: 'Duplicate spin ignored.' } };
+    }
+    if (!isNearBottleTable(player.position, player.seatId)) {
+      return {
+        ok: false,
+        error: { code: 'OUT_OF_RANGE', message: 'Sit at or walk up to the TV lounge table to spin the bottle.' },
+      };
+    }
+    if (room.bottle.getState().isSpinning) {
+      return {
+        ok: false,
+        error: { code: 'COOLDOWN', message: 'The bottle is already spinning!' },
+      };
+    }
+    const cdErr = room.interaction.checkCooldown(player.id, 'bottle_spin', COOLDOWN_BOTTLE_SPIN_MS, now);
+    if (cdErr) return { ok: false, error: cdErr };
+
+    room.interaction.markCooldown(player.id, 'bottle_spin', now);
+    room.interaction.recordEventId(eventId);
+
+    // Clear previous bottle tag right away when starting a fresh spin
+    for (const p of room.players.values()) {
+      const nextEffects = p.statusEffects.filter((e) => e.effectType !== EFFECT_BOTTLE_TAGGED);
+      if (nextEffects.length !== p.statusEffects.length) {
+        p.statusEffects = nextEffects;
+      }
+    }
+
+    const state = room.bottle.spin(player, room.players.values(), now);
+    room.dirty = true;
+    this.options.onBottleState?.(room.code, state);
+    this.pushImmediateSnapshot(room, now);
+    return { ok: true, data: state };
+  }
+
+  controlMinibar(
+    socketId: string,
+    action: MinibarAction,
+    eventId?: string,
+  ): RoomActionResult<MinibarActionResult> {
+    const ctx = this.resolveActiveActor(socketId);
+    if (!ctx.ok) return ctx;
+    const { room, player } = ctx;
+    const now = this.now();
+
+    if (room.interaction.isDuplicateEvent(eventId)) {
+      return { ok: false, error: { code: 'ALREADY_DONE', message: 'Duplicate mini bar action ignored.' } };
+    }
+
+    const cooldownMs = action === 'spill_drink' ? COOLDOWN_SPILL_MS : COOLDOWN_MINIBAR_MS;
+    const cdErr = room.interaction.checkCooldown(player.id, `minibar_${action}`, cooldownMs, now);
+    if (cdErr) return { ok: false, error: cdErr };
+
+    if (action === 'take_drink' || action === 'take_smoke') {
+      if (!isNearMiniBar(player.position)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Walk up to the mini bar first.' },
+        };
+      }
+    }
+
+    if (action === 'take_drink') {
+      const existingIdx = player.inventory.items.findIndex(
+        (item) => item.itemType === ITEM_TYPE_DRINK_BOTTLE,
+      );
+      if (existingIdx === -1 && player.inventory.items.length >= player.inventory.maxSlots) {
+        return {
+          ok: false,
+          error: { code: 'INVALID_STATE', message: 'Your inventory is full.' },
+        };
+      }
+      const prevColor =
+        existingIdx >= 0 ? player.inventory.items[existingIdx].metadata?.color : undefined;
+      const prevIdx =
+        typeof prevColor === 'string'
+          ? (DRINK_BOTTLE_COLORS as readonly string[]).indexOf(prevColor)
+          : -1;
+      const nextColor =
+        DRINK_BOTTLE_COLORS[
+          prevIdx >= 0
+            ? (prevIdx + 1) % DRINK_BOTTLE_COLORS.length
+            : crypto.randomInt(0, DRINK_BOTTLE_COLORS.length)
+        ];
+
+      const bottleItem = {
+        id: `drink_${crypto.randomBytes(4).toString('hex')}`,
+        itemType: ITEM_TYPE_DRINK_BOTTLE,
+        category: 'prop' as const,
+        label: 'Drink Bottle',
+        quantity: 1,
+        metadata: { color: nextColor },
+      };
+
+      if (existingIdx >= 0) {
+        player.inventory.items[existingIdx] = bottleItem;
+      } else {
+        player.inventory.items.push(bottleItem);
+      }
+
+      room.interaction.markCooldown(player.id, `minibar_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onEvent?.(room.code, {
+        type: 'minibar:updated',
+        roomCode: room.code,
+        action: 'take_drink',
+        playerName: player.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action: 'take_drink', bottleColor: nextColor } };
+    }
+
+    if (action === 'take_smoke') {
+      player.statusEffects = player.statusEffects.filter((e) => e.effectType !== EFFECT_SMOKING);
+      player.statusEffects.push({
+        id: `smk_${crypto.randomBytes(4).toString('hex')}`,
+        effectType: EFFECT_SMOKING,
+        startedAt: now,
+        durationMs: SMOKE_EFFECT_DURATION_MS,
+      });
+      room.interaction.markCooldown(player.id, `minibar_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onEvent?.(room.code, {
+        type: 'minibar:updated',
+        roomCode: room.code,
+        action: 'take_smoke',
+        playerName: player.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return { ok: true, data: { action: 'take_smoke' } };
+    }
+
+    // action === 'spill_drink'
+    if (!hasDrinkBottle(player.inventory)) {
+      return {
+        ok: false,
+        error: { code: 'INVALID_STATE', message: 'Grab a drink bottle from the mini bar first.' },
+      };
+    }
+
+    const bottleColor = getDrinkBottleColor(player.inventory);
+    // Remove bottle immediately so it is never visible while spilling or afterwards.
+    player.inventory.items = player.inventory.items.filter(
+      (item) => item.itemType !== ITEM_TYPE_DRINK_BOTTLE,
+    );
+    player.statusEffects = player.statusEffects.filter((e) => e.effectType !== EFFECT_SPILLING);
+    player.statusEffects.push({
+      id: `spl_${crypto.randomBytes(4).toString('hex')}`,
+      effectType: EFFECT_SPILLING,
+      startedAt: now,
+      durationMs: DRINK_SPILL_ANIM_MS,
+      metadata: { color: bottleColor },
+    });
+
+    const dirX = player.facing === 'right' ? 1 : player.facing === 'left' ? -1 : 0;
+    const dirY = player.facing === 'down' ? 1 : player.facing === 'up' ? -1 : 0;
+    const rawTarget = {
+      x: player.position.x + dirX * 26,
+      y: player.position.y + dirY * 24 + 4,
+    };
+    const spillPos = resolveWorldBounds(
+      resolveFurnitureCollisions(rawTarget, PLAYER_COLLIDER_RADIUS + 4),
+      PLAYER_COLLIDER_RADIUS + 4,
+    );
+
+    const spill: DrinkSpill = {
+      id: `spill_${crypto.randomBytes(5).toString('hex')}`,
+      position: {
+        x: Math.round(spillPos.x * 100) / 100,
+        y: Math.round(spillPos.y * 100) / 100,
+      },
+      radius: DRINK_SPILL_RADIUS,
+      color: bottleColor,
+      createdById: player.id,
+      createdByName: player.name,
+      createdAt: now,
+      expiresAt: now + DRINK_SPILL_DURATION_MS,
+      seed: crypto.randomInt(1, 100_000),
+    };
+
+    room.drinkSpills.push(spill);
+    if (room.drinkSpills.length > DRINK_SPILL_MAX_ACTIVE) {
+      room.drinkSpills.shift();
+    }
+
+    room.interaction.markCooldown(player.id, `minibar_${action}`, now);
+    room.interaction.recordEventId(eventId);
+    room.dirty = true;
+
+    const event: DrinkSpilledEvent = {
+      roomCode: room.code,
+      spill,
+      playerId: player.id,
+      playerName: player.name,
+      timestamp: now,
+    };
+    this.options.onDrinkSpilled?.(room.code, event);
+    this.options.onEvent?.(room.code, {
+      type: 'minibar:updated',
+      roomCode: room.code,
+      action: 'spill_drink',
+      playerName: player.name,
+      timestamp: now,
+    });
+    this.pushImmediateSnapshot(room, now);
+    return { ok: true, data: { action: 'spill_drink', spill } };
+  }
+
+  useToilet(socketId: string, eventId?: string): RoomActionResult<ToiletFlushedEvent> {
+    const ctx = this.resolveActiveActor(socketId);
+    if (!ctx.ok) return ctx;
+    const { room, player } = ctx;
+    const now = this.now();
+
+    if (room.interaction.isDuplicateEvent(eventId)) {
+      return { ok: false, error: { code: 'ALREADY_DONE', message: 'Duplicate toilet action ignored.' } };
+    }
+
+    if (!isNearToilet(player.position)) {
+      return {
+        ok: false,
+        error: { code: 'OUT_OF_RANGE', message: 'Walk closer to the toilet first.' },
+      };
+    }
+
+    const cdErr = room.interaction.checkCooldown(player.id, 'toilet_use', COOLDOWN_TOILET_MS, now);
+    if (cdErr) return { ok: false, error: cdErr };
+
+    const taggedUntil = now + TOILET_TAG_DURATION_MS;
+    player.statusEffects = player.statusEffects.filter((e) => e.effectType !== EFFECT_TOILET_TAGGED);
+    player.statusEffects.push({
+      id: `toilet_tag_${player.id}_${now}`,
+      effectType: EFFECT_TOILET_TAGGED,
+      startedAt: now,
+      durationMs: TOILET_TAG_DURATION_MS,
+      metadata: { label: TOILET_TAG_LABEL },
+    });
+
+    room.interaction.markCooldown(player.id, 'toilet_use', now);
+    room.interaction.recordEventId(eventId);
+    room.dirty = true;
+
+    const event: ToiletFlushedEvent = {
+      roomCode: room.code,
+      playerId: player.id,
+      playerName: player.name,
+      tagLabel: TOILET_TAG_LABEL,
+      taggedUntil,
+      timestamp: now,
+    };
+    this.options.onToiletFlushed?.(room.code, event);
+    this.options.onEvent?.(room.code, {
+      type: 'toilet:flushed',
+      roomCode: room.code,
+      playerId: player.id,
+      playerName: player.name,
+      tagLabel: TOILET_TAG_LABEL,
+      timestamp: now,
+    });
+    this.pushImmediateSnapshot(room, now);
+    return { ok: true, data: event };
   }
 
   sendGift(
@@ -1751,6 +2063,7 @@ export class RoomManager {
     emote: PartyEmote,
     eventId?: string,
     joinGroupId?: string,
+    targetPlayerId?: string,
   ): RoomActionResult<EmoteBroadcastEvent> {
     const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
     if (!ctx.ok) return ctx;
@@ -1759,6 +2072,108 @@ export class RoomManager {
 
     if (room.interaction.isDuplicateEvent(eventId)) {
       return { ok: false, error: { code: 'ALREADY_DONE', message: 'Duplicate emote ignored.' } };
+    }
+
+    const meta = EMOTE_META[emote];
+
+    if (emote === 'slap') {
+      const players = Array.from(room.players.values());
+      let target = targetPlayerId
+        ? players.find(
+            (p) =>
+              p.id === targetPlayerId &&
+              p.id !== player.id &&
+              p.connectionStatus === 'connected',
+          ) ?? null
+        : null;
+
+      if (target) {
+        if (!isWithinRange(player.position, target.position, INTERACTION_RANGE_SLAP)) {
+          return {
+            ok: false,
+            error: {
+              code: 'OUT_OF_RANGE',
+              message: `Walk closer to ${target.name} to give them a teasing slap!`,
+            },
+          };
+        }
+      } else {
+        let bestDist = INTERACTION_RANGE_SLAP;
+        for (const candidate of players) {
+          if (candidate.id === player.id) continue;
+          if (candidate.connectionStatus !== 'connected') continue;
+          const dist = distanceBetween(player.position, candidate.position);
+          if (dist <= bestDist) {
+            bestDist = dist;
+            target = candidate;
+          }
+        }
+      }
+
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'OUT_OF_RANGE',
+            message: 'Walk closer to someone to give them a teasing slap!',
+          },
+        };
+      }
+
+      const slapRemainingMs = room.interaction.getRemainingCooldownMs(
+        player.id,
+        `slap:${target.id}`,
+        COOLDOWN_SLAP_MS,
+        now,
+      );
+      if (slapRemainingMs > 0) {
+        const remainingSec = Math.max(1, Math.ceil(slapRemainingMs / 1000));
+        return {
+          ok: false,
+          error: {
+            code: 'COOLDOWN',
+            message: `Wait ${remainingSec}s before slapping ${target.name} again!`,
+          },
+        };
+      }
+
+      const cdErr = room.interaction.checkCooldown(player.id, 'emote', COOLDOWN_EMOTE_MS, now);
+      if (cdErr) return { ok: false, error: cdErr };
+
+      room.interaction.markCooldown(player.id, 'emote', now);
+      room.interaction.markCooldown(player.id, `slap:${target.id}`, now);
+      room.interaction.recordEventId(eventId);
+
+      // Face attacker toward the slapped friend
+      const dx = target.position.x - player.position.x;
+      const dy = target.position.y - player.position.y;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        player.facing = dx >= 0 ? 'right' : 'left';
+      } else {
+        player.facing = dy >= 0 ? 'down' : 'up';
+      }
+
+      for (const [id, group] of room.activeDanceGroups) {
+        if (group.participantIds.includes(player.id)) {
+          group.participantIds = group.participantIds.filter((pid) => pid !== player.id);
+          if (group.participantIds.length === 0) {
+            room.activeDanceGroups.delete(id);
+          }
+        }
+      }
+
+      const event: EmoteBroadcastEvent = {
+        roomCode: room.code,
+        playerId: player.id,
+        playerName: player.name,
+        emote,
+        durationMs: meta.durationMs,
+        targetPlayerId: target.id,
+        targetName: target.name,
+        timestamp: now,
+      };
+      this.options.onEmote?.(room.code, event);
+      return { ok: true, data: event };
     }
 
     const cdErr = room.interaction.checkCooldown(player.id, 'emote', COOLDOWN_EMOTE_MS, now);
@@ -1774,7 +2189,6 @@ export class RoomManager {
       }
     }
 
-    const meta = EMOTE_META[emote];
     const isMultiPlayerDance = meta.category === 'couple' || meta.category === 'group';
 
     if (!isMultiPlayerDance) {
@@ -1922,10 +2336,6 @@ export class RoomManager {
     inputState.lastAcceptedSeq = input.seq;
     inputState.lastTimestamp = this.now();
 
-    if (room.infestedCake.isPlayerInArena(player.id)) {
-      return room.infestedCake.enqueueInput(player.id, input);
-    }
-
     if (inputState.queue.length >= INPUT_BUFFER_MAX_PER_TICK * 2) {
       inputState.queue.shift();
     }
@@ -1977,12 +2387,8 @@ export class RoomManager {
         if (player.connectionStatus !== 'connected') {
           player.velocity = { x: 0, y: 0 };
           player.knockbackVelocity = { x: 0, y: 0 };
+          player.slideVelocity = { x: 0, y: 0 };
           player.animationState = 'idle';
-          continue;
-        }
-
-        // Players inside the Infested Cake arena are simulated separately.
-        if (room.infestedCake.isPlayerInArena(player.id)) {
           continue;
         }
 
@@ -1998,7 +2404,7 @@ export class RoomManager {
         while (inputState.queue.length > 0 && processedCount < INPUT_BUFFER_MAX_PER_TICK) {
           const input = inputState.queue.shift()!;
           if (isStunned) {
-            // During the 200ms hit stun, block normal movement control while still
+            // During the 200ms hit stun or slip-fall, block normal movement control while still
             // acknowledging input sequences so reconciliation never snaps/teleports.
             player.lastProcessedInputSeq = input.seq;
             processedCount++;
@@ -2102,9 +2508,119 @@ export class RoomManager {
           }
         }
 
+        // Wet-floor drink puddle sliding & slip/fall physics.
+        const inSpill =
+          !player.seatId && room.drinkSpills.length > 0
+            ? isPointInDrinkSpill(player.position, room.drinkSpills, 4)
+            : null;
+        if (inSpill && !isStunned) {
+          const speed = Math.hypot(player.velocity.x, player.velocity.y);
+          if (speed > 20) {
+            const dirX = player.velocity.x / speed;
+            const dirY = player.velocity.y / speed;
+            const targetSlideX = dirX * SLIP_SLIDE_SPEED;
+            const targetSlideY = dirY * SLIP_SLIDE_SPEED;
+            const prevSlide = player.slideVelocity ?? { x: 0, y: 0 };
+            const blend = Math.min(1, clampedDt * 5.2);
+            player.slideVelocity = {
+              x: prevSlide.x + (targetSlideX - prevSlide.x) * blend,
+              y: prevSlide.y + (targetSlideY - prevSlide.y) * blend,
+            };
+
+            const existingSlide = player.statusEffects.find((e) => e.effectType === EFFECT_SLIDING);
+            if (existingSlide) {
+              existingSlide.startedAt = now;
+              existingSlide.durationMs = 360;
+            } else {
+              player.statusEffects.push({
+                id: `sld_${player.id}`,
+                effectType: EFFECT_SLIDING,
+                startedAt: now,
+                durationMs: 360,
+              });
+              anyChanged = true;
+            }
+
+            if (
+              speed > 45 &&
+              now >= (player.slipImmunityUntil ?? 0) &&
+              Math.random() < SLIP_CHECK_CHANCE_PER_SEC * clampedDt
+            ) {
+              player.stunnedUntil = now + SLIP_FALL_DURATION_MS;
+              player.slipImmunityUntil = now + SLIP_IMMUNITY_MS;
+              player.slideVelocity = {
+                x: dirX * SLIP_SLIDE_SPEED * 1.15,
+                y: dirY * SLIP_SLIDE_SPEED * 1.15,
+              };
+              player.velocity = { x: 0, y: 0 };
+              player.animationState = 'idle';
+              player.statusEffects = player.statusEffects.filter(
+                (e) => e.effectType !== EFFECT_SLIP_FALL && e.effectType !== EFFECT_SLIDING,
+              );
+              player.statusEffects.push({
+                id: `fall_${crypto.randomBytes(3).toString('hex')}`,
+                effectType: EFFECT_SLIP_FALL,
+                startedAt: now,
+                durationMs: SLIP_FALL_DURATION_MS,
+              });
+              anyChanged = true;
+              this.options.onPlayerSlipped?.(room.code, {
+                roomCode: room.code,
+                playerId: player.id,
+                playerName: player.name,
+                position: { ...player.position },
+                timestamp: now,
+              });
+              this.options.onEvent?.(room.code, {
+                type: 'player:slipped',
+                roomCode: room.code,
+                playerId: player.id,
+                playerName: player.name,
+                timestamp: now,
+              });
+            }
+          }
+        }
+
+        const slide = player.slideVelocity;
+        if (slide && (Math.abs(slide.x) > 0.5 || Math.abs(slide.y) > 0.5)) {
+          const nextRaw = {
+            x: player.position.x + slide.x * clampedDt,
+            y: player.position.y + slide.y * clampedDt,
+          };
+          const afterFurniture = resolveFurnitureCollisions(nextRaw, PLAYER_COLLIDER_RADIUS);
+          const afterBounds = resolveWorldBounds(afterFurniture, PLAYER_COLLIDER_RADIUS);
+          if (
+            Math.abs(afterBounds.x - player.position.x) > 0.01 ||
+            Math.abs(afterBounds.y - player.position.y) > 0.01
+          ) {
+            anyChanged = true;
+          }
+          player.position = afterBounds;
+
+          const damping = inSpill ? SLIP_SLIDE_WET_DAMPING : SLIP_SLIDE_DRY_DAMPING;
+          const decay = Math.exp(-damping * clampedDt);
+          const nextSlideX = slide.x * decay;
+          const nextSlideY = slide.y * decay;
+          if (Math.hypot(nextSlideX, nextSlideY) < 6) {
+            player.slideVelocity = { x: 0, y: 0 };
+          } else {
+            player.slideVelocity = { x: nextSlideX, y: nextSlideY };
+          }
+        }
+
         allConnected.push(player);
         if (!player.seatId) {
           bodies.push(player);
+        }
+      }
+
+      // Prune expired wet-floor drink spills.
+      if (room.drinkSpills.length > 0) {
+        const beforeSpills = room.drinkSpills.length;
+        room.drinkSpills = room.drinkSpills.filter((spill) => spill.expiresAt > now);
+        if (room.drinkSpills.length !== beforeSpills) {
+          anyChanged = true;
         }
       }
 
@@ -2178,11 +2694,55 @@ export class RoomManager {
         }
       }
 
+      // Advance Spin-the-Bottle animation & reveal tag when it stops.
+      const bottleTick = room.bottle.tick(now);
+      if (bottleTick.landed) {
+        const landed = bottleTick.landed;
+        for (const p of room.players.values()) {
+          p.statusEffects = p.statusEffects.filter((e) => e.effectType !== EFFECT_BOTTLE_TAGGED);
+        }
+        if (landed.taggedPlayerId) {
+          const targetPlayer = room.players.get(landed.taggedPlayerId);
+          if (targetPlayer) {
+            targetPlayer.statusEffects.push({
+              id: `bottle_tag_${now}`,
+              effectType: EFFECT_BOTTLE_TAGGED,
+              startedAt: now,
+              durationMs: BOTTLE_TAG_DURATION_MS,
+              metadata: { label: BOTTLE_TAG_LABEL },
+            });
+          }
+        }
+        const landedEvent: BottleLandedEvent = {
+          roomCode: room.code,
+          bottle: landed.state,
+          taggedPlayerId: landed.taggedPlayerId,
+          taggedPlayerName: landed.taggedPlayerName,
+          selectedSeatId: landed.selectedSeatId,
+          tagLabel: BOTTLE_TAG_LABEL,
+          spunByName: landed.spunByName,
+          timestamp: now,
+        };
+        this.options.onBottleState?.(room.code, landed.state);
+        this.options.onBottleLanded?.(room.code, landedEvent);
+        this.options.onEvent?.(room.code, {
+          type: 'bottle:landed',
+          roomCode: room.code,
+          taggedPlayerId: landed.taggedPlayerId,
+          taggedPlayerName: landed.taggedPlayerName,
+          tagLabel: BOTTLE_TAG_LABEL,
+          spunByName: landed.spunByName,
+          timestamp: now,
+        });
+        anyChanged = true;
+      } else if (bottleTick.expired) {
+        this.options.onBottleState?.(room.code, room.bottle.getState());
+        anyChanged = true;
+      }
+
       if (anyChanged) {
         room.dirty = true;
       }
-
-      room.infestedCake.tick(clampedDt, room.players);
     }
   }
 
@@ -2222,110 +2782,6 @@ export class RoomManager {
     return this.rooms.size;
   }
 
-  // === MINI-GAME: INFESTED CAKE ===
-
-  getSocketIdsForPlayers(playerIds: readonly string[]): string[] {
-    const out: string[] = [];
-    for (const id of playerIds) {
-      const sid = this.playerToSocket.get(id);
-      if (sid) out.push(sid);
-    }
-    return out;
-  }
-
-  getMiniGameLobby(roomCode: string): InfestedCakeLobbySnapshot | null {
-    return this.rooms.get(roomCode.trim().toUpperCase())?.infestedCake.getLobbySnapshot() ?? null;
-  }
-
-  getMiniGameSnapshot(roomCode: string): InfestedCakeMatchSnapshot | null {
-    return this.rooms.get(roomCode.trim().toUpperCase())?.infestedCake.getMatchSnapshot() ?? null;
-  }
-
-  openMiniGameLobby(socketId: string): RoomActionResult<InfestedCakeLobbySnapshot> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.openLobby(ctx.player);
-  }
-
-  joinMiniGameLobby(socketId: string): RoomActionResult<InfestedCakeLobbySnapshot> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.joinLobby(ctx.player);
-  }
-
-  leaveMiniGameLobby(socketId: string): RoomActionResult<InfestedCakeLobbySnapshot | null> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.leaveLobby(ctx.player.id);
-  }
-
-  selectMiniGameAbility(
-    socketId: string,
-    ability: SurvivorAbility,
-  ): RoomActionResult<InfestedCakeLobbySnapshot> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.selectAbility(ctx.player.id, ability);
-  }
-
-  startMiniGame(socketId: string): RoomActionResult<InfestedCakeMatchSnapshot> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.startMatch(ctx.player.id, ctx.room.players);
-  }
-
-  cancelMiniGameLobby(socketId: string): RoomActionResult<{ cancelled: boolean }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.cancelLobby(ctx.player.id);
-  }
-
-  miniGameThrow(socketId: string, aimX?: number, aimY?: number): RoomActionResult<{ thrown: boolean }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.performThrow(ctx.player.id, aimX, aimY);
-  }
-
-  miniGameInteract(socketId: string): RoomActionResult<{ action: string }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.performInteract(ctx.player.id);
-  }
-
-  miniGameRevive(
-    socketId: string,
-    active: boolean,
-    targetId?: string,
-  ): RoomActionResult<{ reviving: boolean }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.setReviveHold(ctx.player.id, active, targetId);
-  }
-
-  miniGameAbility(socketId: string): RoomActionResult<{ used: boolean }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.useAbility(ctx.player.id);
-  }
-
-  miniGameEmote(socketId: string, emote: TeasingEmote): RoomActionResult<{ emote: TeasingEmote }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.sendEmote(ctx.player.id, emote);
-  }
-
-  miniGamePlayAgain(socketId: string): RoomActionResult<InfestedCakeLobbySnapshot> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.playAgain(ctx.player.id, ctx.room.players);
-  }
-
-  miniGameReturnToParty(socketId: string): RoomActionResult<{ returned: boolean }> {
-    const ctx = this.resolveActiveActor(socketId, { allowWhenPaused: true });
-    if (!ctx.ok) return ctx;
-    return ctx.room.infestedCake.returnToParty(ctx.player.id);
-  }
-
   destroy(): void {
     for (const room of this.rooms.values()) {
       for (const timer of room.disconnectTimers.values()) {
@@ -2334,7 +2790,6 @@ export class RoomManager {
       room.disconnectTimers.clear();
       room.interaction.clear();
       room.projectiles.clear();
-      room.infestedCake.clearToIdle();
     }
     this.rooms.clear();
     this.socketToPlayer.clear();

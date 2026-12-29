@@ -490,7 +490,7 @@ export function buildStaticWorldCanvas(): HTMLCanvasElement {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const labels: Array<{ x: number; y: number; text: string; bg: string; fg: string }> = [
-    { x: 226, y: 306, text: 'DJ CORNER', bg: 'rgba(30, 18, 44, 0.72)', fg: '#e5cffc' },
+    { x: 204, y: 334, text: 'DJ CORNER', bg: 'rgba(30, 18, 44, 0.72)', fg: '#e5cffc' },
     { x: 1336, y: 142, text: 'BALLOON AREA', bg: 'rgba(58, 28, 40, 0.72)', fg: '#ffdfec' },
     { x: 800, y: 572, text: 'CAKE AREA', bg: 'rgba(72, 26, 24, 0.72)', fg: '#ffe5a3' },
     { x: 242, y: 722, text: 'SOCIAL AREA', bg: 'rgba(28, 52, 46, 0.72)', fg: '#d4f2ea' },
@@ -595,6 +595,234 @@ export function drawFurnitureProp(ctx: CanvasRenderingContext2D, prop: Furniture
       ctx.fillRect(x + 11, y + 48, width - 22, 42);
       ctx.fillStyle = 'rgba(180, 210, 224, 0.16)';
       ctx.fillRect(x + 12, y + 50, 6, 36);
+      break;
+    }
+
+    case 'mini_bar': {
+      // Back dark mahogany cabinet framing
+      ctx.fillStyle = '#2d160e';
+      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = '#532b1b';
+      ctx.fillRect(x + 3, y + 3, width - 6, height - 6);
+
+      // Warm amber/teal backlit recessed bottle wall
+      ctx.fillStyle = '#1b1116';
+      ctx.fillRect(x + 7, y + 16, width - 14, 48);
+      ctx.fillStyle = 'rgba(255, 198, 108, 0.18)';
+      ctx.fillRect(x + 8, y + 17, width - 16, 22);
+      ctx.fillStyle = 'rgba(84, 218, 214, 0.15)';
+      ctx.fillRect(x + 8, y + 40, width - 16, 23);
+
+      // Mini neon "BAR" header plaque
+      ctx.fillStyle = '#180d14';
+      ctx.fillRect(x + 38, y + 5, 42, 10);
+      ctx.strokeStyle = '#ff7ab8';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 38.5, y + 5.5, 41, 9);
+      ctx.fillStyle = '#ffd1ea';
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BAR', x + width * 0.5, y + 10.5);
+
+      // Upper & lower backlit shelves packed with colorful pixel bottles
+      const topBottles = ['#f2a65a', '#5ec7e8', '#d9536f', '#66c97a', '#c48ad1', '#f5d76e', '#e86f51', '#7fd1c8'];
+      const drawBottleRow = (rowY: number, seedOffset: number) => {
+        ctx.fillStyle = '#78442a';
+        ctx.fillRect(x + 7, rowY + 18, width - 14, 4);
+        ctx.fillStyle = '#c9935b';
+        ctx.fillRect(x + 7, rowY + 18, width - 14, 1);
+        for (let i = 0; i < 8; i++) {
+          const bx = x + 11 + i * 12;
+          const bh = 11 + ((i * 3 + seedOffset) % 5);
+          const col = topBottles[(i + seedOffset) % topBottles.length];
+          ctx.fillStyle = col;
+          ctx.fillRect(bx, rowY + 18 - bh, 7, bh);
+          ctx.fillRect(bx + 2, rowY + 18 - bh - 4, 3, 4);
+          // Cap + white glass glint
+          ctx.fillStyle = '#ffe9b8';
+          ctx.fillRect(bx + 2, rowY + 18 - bh - 5, 3, 1);
+          ctx.fillStyle = 'rgba(255,255,255,0.45)';
+          ctx.fillRect(bx + 1, rowY + 18 - bh + 2, 1, Math.max(2, bh - 4));
+          ctx.fillStyle = 'rgba(255,248,230,0.8)';
+          ctx.fillRect(bx + 1, rowY + 18 - 6, 5, 3);
+        }
+      };
+      drawBottleRow(y + 18, 0);
+      drawBottleRow(y + 41, 3);
+
+      // Front wooden bar counter top with bevel & glossy brass foot rail
+      ctx.fillStyle = '#3b1e12';
+      ctx.fillRect(x - 2, y + 63, width + 4, 43);
+      ctx.fillStyle = '#8d5333';
+      ctx.fillRect(x - 3, y + 62, width + 6, 12);
+      ctx.fillStyle = '#c07e4e';
+      ctx.fillRect(x - 2, y + 63, width + 4, 3);
+      // Recessed front wainscot panels
+      for (let i = 0; i < 3; i++) {
+        const px = x + 6 + i * 36;
+        ctx.fillStyle = '#4e2918';
+        ctx.fillRect(px, y + 78, 30, 20);
+        ctx.strokeStyle = '#734129';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, y + 78.5, 29, 19);
+      }
+      // Subtle glowing teal LED under-counter strip
+      ctx.fillStyle = 'rgba(94, 234, 212, 0.55)';
+      ctx.fillRect(x + 2, y + 74, width - 4, 2);
+      // Brass foot rail
+      ctx.fillStyle = '#d9ad52';
+      ctx.fillRect(x + 6, y + 100, width - 12, 3);
+      ctx.fillStyle = '#fff0b3';
+      ctx.fillRect(x + 8, y + 100, width - 16, 1);
+
+      // Props on bar top: silver cocktail shaker, ice bucket, and glasses
+      ctx.fillStyle = '#cdd6e0';
+      ctx.fillRect(x + 14, y + 54, 7, 13);
+      ctx.fillStyle = '#eef4fa';
+      ctx.fillRect(x + 15, y + 53, 5, 2);
+      ctx.fillRect(x + 16, y + 56, 2, 8);
+      // Ice bucket
+      ctx.fillStyle = '#b9c6d4';
+      ctx.fillRect(x + 30, y + 58, 12, 10);
+      ctx.fillStyle = '#e6f7ff';
+      ctx.fillRect(x + 31, y + 56, 10, 3);
+      // Glasses & smoking tray
+      ctx.fillStyle = 'rgba(180, 235, 255, 0.72)';
+      ctx.fillRect(x + 76, y + 60, 5, 7);
+      ctx.fillRect(x + 85, y + 59, 5, 8);
+      ctx.fillStyle = '#ff99b8';
+      ctx.fillRect(x + 86, y + 62, 3, 4);
+      // Little ceramic ashtray + smoke stick
+      ctx.fillStyle = '#d9d2cb';
+      ctx.fillRect(x + 96, y + 63, 10, 4);
+      ctx.fillStyle = '#f5f0ea';
+      ctx.fillRect(x + 98, y + 62, 6, 1);
+      ctx.fillStyle = '#ff6b35';
+      ctx.fillRect(x + 103, y + 62, 2, 1);
+      break;
+    }
+
+    case 'toilet': {
+      // Checkered ceramic tile bathroom floor pad
+      const tileSize = 10;
+      const floorX = x;
+      const floorY = y + 8;
+      const floorW = width - 4;
+      const floorH = height - 8;
+      for (let ty = 0; ty < floorH; ty += tileSize) {
+        for (let tx = 0; tx < floorW; tx += tileSize) {
+          const isEven = (Math.floor(tx / tileSize) + Math.floor(ty / tileSize)) % 2 === 0;
+          ctx.fillStyle = isEven ? '#e3f1f5' : '#bdd8e2';
+          ctx.fillRect(
+            floorX + tx,
+            floorY + ty,
+            Math.min(tileSize, floorW - tx),
+            Math.min(tileSize, floorH - ty),
+          );
+        }
+      }
+      ctx.strokeStyle = '#6c8b99';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(floorX + 0.5, floorY + 0.5, floorW - 1, floorH - 1);
+
+      // Cute bath mat in front of the toilet bowl
+      ctx.fillStyle = '#4e9aa6';
+      ctx.fillRect(x + 62, y + 26, 20, 38);
+      ctx.fillStyle = '#73bcc7';
+      ctx.fillRect(x + 64, y + 29, 16, 32);
+      ctx.fillStyle = '#d8f4f8';
+      ctx.fillRect(x + 66, y + 31, 12, 2);
+      ctx.fillRect(x + 66, y + 57, 12, 2);
+
+      // Low north privacy partition wall + tiny WC plaque
+      ctx.fillStyle = '#3b2419';
+      ctx.fillRect(x, y, width - 16, 12);
+      ctx.fillStyle = '#7a523b';
+      ctx.fillRect(x + 2, y + 2, width - 20, 7);
+      ctx.fillStyle = '#b48768';
+      ctx.fillRect(x + 2, y + 2, width - 20, 2);
+      // WC plaque
+      ctx.fillStyle = '#1f5d6b';
+      ctx.fillRect(x + 30, y + 1, 20, 9);
+      ctx.fillStyle = '#e8fbff';
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WC', x + 40, y + 6);
+
+      // Short south divider wing for stall look
+      ctx.fillStyle = '#3b2419';
+      ctx.fillRect(x, y + height - 10, 42, 10);
+      ctx.fillStyle = '#7a523b';
+      ctx.fillRect(x + 2, y + height - 8, 38, 6);
+
+      // Toilet paper roll mounted on north partition
+      ctx.fillStyle = '#9aa8b2';
+      ctx.fillRect(x + 42, y + 12, 2, 4);
+      ctx.fillRect(x + 54, y + 12, 2, 4);
+      ctx.fillStyle = '#fcfaf5';
+      ctx.fillRect(x + 44, y + 12, 10, 7);
+      ctx.fillStyle = '#d9d2c7';
+      ctx.fillRect(x + 44, y + 17, 10, 2);
+      ctx.fillStyle = '#ece6dc';
+      ctx.fillRect(x + 45, y + 19, 6, 4);
+
+      // Little red plunger in back corner
+      ctx.fillStyle = '#8b5a2b';
+      ctx.fillRect(x + 12, y + 58, 3, 14);
+      ctx.fillStyle = '#b84239';
+      ctx.fillRect(x + 9, y + 68, 9, 5);
+      ctx.fillStyle = '#8c2d26';
+      ctx.fillRect(x + 8, y + 72, 11, 2);
+
+      // Porcelain cistern tank mounted flush against west wall
+      ctx.fillStyle = '#6f8591';
+      ctx.fillRect(x + 5, y + 19, 22, 42);
+      ctx.fillStyle = '#f5fafc';
+      ctx.fillRect(x + 6, y + 20, 20, 38);
+      ctx.fillStyle = '#d8e8ef';
+      ctx.fillRect(x + 6, y + 52, 20, 6);
+      // Tank lid bevel
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 7, y + 21, 18, 3);
+      // Chrome flush lever handle
+      ctx.fillStyle = '#8fa4b0';
+      ctx.fillRect(x + 22, y + 25, 5, 3);
+      ctx.fillStyle = '#eef7fc';
+      ctx.fillRect(x + 24, y + 24, 4, 2);
+
+      // Porcelain bowl pedestal & oval seat rim
+      ctx.fillStyle = 'rgba(20, 35, 45, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(x + 43, y + 43, 18, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#6f8591';
+      ctx.beginPath();
+      ctx.ellipse(x + 42, y + 40, 18, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f7fbfd';
+      ctx.beginPath();
+      ctx.ellipse(x + 42, y + 39, 17, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Seat ring highlight
+      ctx.fillStyle = '#e5f0f5';
+      ctx.beginPath();
+      ctx.ellipse(x + 43, y + 39, 13, 10.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner bowl water
+      ctx.fillStyle = '#68bdd6';
+      ctx.beginPath();
+      ctx.ellipse(x + 43, y + 39, 10, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a8e4f5';
+      ctx.beginPath();
+      ctx.ellipse(x + 41, y + 37, 5, 3.2, -0.2, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
 
@@ -810,6 +1038,100 @@ export function drawFurnitureProp(ctx: CanvasRenderingContext2D, prop: Furniture
       break;
     }
 
+    case 'tv_sofa_north': {
+      // Plush emerald-teal single sofa facing DOWN toward the bottle table
+      ctx.fillStyle = '#243c38';
+      ctx.fillRect(x, y, width, height - 4);
+      ctx.fillStyle = '#395e58';
+      ctx.fillRect(x + 4, y + 4, width - 8, 22);
+      ctx.fillStyle = '#6c4128';
+      ctx.fillRect(x, y + 16, 12, height - 22);
+      ctx.fillRect(x + width - 12, y + 16, 12, height - 22);
+      ctx.fillStyle = '#49756d';
+      ctx.fillRect(x + 12, y + 24, width - 24, 28);
+      ctx.fillStyle = '#5f9188';
+      ctx.fillRect(x + 14, y + 26, width - 28, 8);
+      // Warm gold accent pillow
+      ctx.fillStyle = '#e0a94f';
+      ctx.fillRect(x + 14, y + 14, 18, 14);
+      ctx.fillStyle = '#f2cf78';
+      ctx.fillRect(x + 16, y + 16, 10, 6);
+      break;
+    }
+
+    case 'tv_sofa_south': {
+      // Plush emerald-teal single sofa facing UP toward the bottle table (front rail overlaid in Renderer when occupied)
+      ctx.fillStyle = '#243c38';
+      ctx.fillRect(x, y + 2, width, height - 4);
+      ctx.fillStyle = '#6c4128';
+      ctx.fillRect(x, y + 6, 12, height - 16);
+      ctx.fillRect(x + width - 12, y + 6, 12, height - 16);
+      // Seat cushion visible from top
+      ctx.fillStyle = '#49756d';
+      ctx.fillRect(x + 12, y + 6, width - 24, height - 20);
+      ctx.fillStyle = '#5f9188';
+      ctx.fillRect(x + 14, y + 8, width - 28, 10);
+      // Warm coral throw pillow tucked toward armrest
+      ctx.fillStyle = '#c9564b';
+      ctx.fillRect(x + width - 32, y + 18, 18, 12);
+      // Tall bottom backrest facing south toward camera
+      ctx.fillStyle = '#243c38';
+      ctx.fillRect(x + 2, y + height - 18, width - 4, 16);
+      ctx.fillStyle = '#395e58';
+      ctx.fillRect(x + 4, y + height - 16, width - 8, 10);
+      ctx.fillStyle = '#528078';
+      ctx.fillRect(x + 8, y + height - 15, width - 16, 3);
+      break;
+    }
+
+    case 'tv_sofa_west': {
+      // Plush emerald-teal single sofa facing RIGHT toward the bottle table
+      ctx.fillStyle = '#243c38';
+      ctx.fillRect(x, y, width, height - 4);
+      // Left tall backrest
+      ctx.fillStyle = '#395e58';
+      ctx.fillRect(x + 4, y + 4, 18, height - 12);
+      ctx.fillStyle = '#528078';
+      ctx.fillRect(x + 6, y + 6, 6, height - 16);
+      // Top & bottom wood armrests
+      ctx.fillStyle = '#6c4128';
+      ctx.fillRect(x + 10, y, width - 12, 12);
+      ctx.fillRect(x + 10, y + height - 16, width - 12, 12);
+      // Seat cushion facing right
+      ctx.fillStyle = '#49756d';
+      ctx.fillRect(x + 22, y + 12, width - 26, height - 28);
+      ctx.fillStyle = '#5f9188';
+      ctx.fillRect(x + 24, y + 14, width - 32, 8);
+      // Accent pillow
+      ctx.fillStyle = '#e0a94f';
+      ctx.fillRect(x + 16, y + 14, 14, 16);
+      break;
+    }
+
+    case 'tv_sofa_east': {
+      // Plush emerald-teal single sofa facing LEFT toward the bottle table
+      ctx.fillStyle = '#243c38';
+      ctx.fillRect(x, y, width, height - 4);
+      // Right tall backrest
+      ctx.fillStyle = '#395e58';
+      ctx.fillRect(x + width - 22, y + 4, 18, height - 12);
+      ctx.fillStyle = '#528078';
+      ctx.fillRect(x + width - 12, y + 6, 6, height - 16);
+      // Top & bottom wood armrests
+      ctx.fillStyle = '#6c4128';
+      ctx.fillRect(x + 2, y, width - 12, 12);
+      ctx.fillRect(x + 2, y + height - 16, width - 12, 12);
+      // Seat cushion facing left
+      ctx.fillStyle = '#49756d';
+      ctx.fillRect(x + 4, y + 12, width - 26, height - 28);
+      ctx.fillStyle = '#5f9188';
+      ctx.fillRect(x + 8, y + 14, width - 32, 8);
+      // Accent pillow
+      ctx.fillStyle = '#c9564b';
+      ctx.fillRect(x + width - 30, y + 32, 14, 16);
+      break;
+    }
+
     case 'loveseat_east': {
       ctx.fillStyle = '#31233e';
       ctx.fillRect(x, y, width, height - 4);
@@ -832,21 +1154,45 @@ export function drawFurnitureProp(ctx: CanvasRenderingContext2D, prop: Furniture
     }
 
     case 'coffee_table': {
+      // Contact shadow & walnut legs
+      ctx.fillStyle = 'rgba(20, 10, 6, 0.34)';
+      ctx.fillRect(x + 4, y + height - 8, width - 8, 8);
       ctx.fillStyle = '#3d2216';
-      ctx.fillRect(x + 6, y + height - 12, 8, 12);
-      ctx.fillRect(x + width - 14, y + height - 12, 8, 12);
+      ctx.fillRect(x + 8, y + height - 14, 9, 14);
+      ctx.fillRect(x + width - 17, y + height - 14, 9, 14);
+      // Rich walnut tabletop frame
       ctx.fillStyle = '#5f3723';
       ctx.fillRect(x, y, width, height - 10);
       ctx.fillStyle = '#8b5739';
       ctx.fillRect(x + 3, y + 3, width - 6, height - 16);
-      ctx.fillStyle = '#f2e4ce';
-      ctx.fillRect(x + 14, y + 10, 12, 10);
+      // Subtle woodgrain highlight
+      ctx.fillStyle = 'rgba(255, 224, 178, 0.14)';
+      ctx.fillRect(x + 6, y + 5, width - 12, 4);
+      // Cream & gold centerpiece mat where the spinning bottle rests
+      const cx = x + width * 0.5;
+      const cy = y + 23;
+      ctx.fillStyle = '#4a2a1a';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 28, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e8d8be';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 26, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c9973e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 22, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Tiny glass & bowl tucked politely at the far corners
       ctx.fillStyle = '#b9d8db';
-      ctx.fillRect(x + 17, y + 6, 8, 8);
-      ctx.fillStyle = '#355c7d';
-      ctx.fillRect(x + 52, y + 6, 36, 22);
-      ctx.fillStyle = '#e8c474';
-      ctx.fillRect(x + 58, y + 12, 22, 4);
+      ctx.fillRect(x + 9, y + 7, 7, 7);
+      ctx.fillStyle = '#e9f6f7';
+      ctx.fillRect(x + 10, y + 8, 2, 4);
+      ctx.fillStyle = '#c9564b';
+      ctx.fillRect(x + width - 18, y + 7, 9, 7);
+      ctx.fillStyle = '#f5d273';
+      ctx.fillRect(x + width - 16, y + 8, 5, 3);
       break;
     }
 

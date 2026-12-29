@@ -112,34 +112,4 @@ describe('build-time media library discovery', () => {
     expect(afterRemove.tv.map((x: { filename: string }) => x.filename)).toEqual(['photo-b.png']);
     expect(afterRemove.dj.map((x: { filename: string }) => x.filename)).toEqual(['track-b.wav']);
   });
-
-  it('discovers meme audio clips safely for both Infested Cake trigger categories', () => {
-    const root = createTempMediaRoot();
-    const bbDir = path.join(root, 'memes', 'bb-hits-survivor');
-    const survDir = path.join(root, 'memes', 'survivor-hits-bb');
-    fs.mkdirSync(bbDir, { recursive: true });
-    fs.mkdirSync(survDir, { recursive: true });
-
-    // Supported formats
-    fs.writeFileSync(path.join(bbDir, 'bonk.wav'), 'fake');
-    fs.writeFileSync(path.join(bbDir, 'angry.mp3'), 'fake');
-    fs.writeFileSync(path.join(survDir, 'gotcha.ogg'), 'fake');
-    // Ignored files
-    fs.writeFileSync(path.join(bbDir, '.gitkeep'), '');
-    fs.writeFileSync(path.join(bbDir, 'notes.txt'), 'nope');
-    fs.writeFileSync(path.join(survDir, 'clip.m4a'), 'unsupported');
-
-    const lib = discoverMediaLibrary(root);
-    expect(lib.memes.bbHitsSurvivor.map((i: { filename: string }) => i.filename)).toEqual([
-      'angry.mp3',
-      'bonk.wav',
-    ]);
-    expect(lib.memes.survivorHitsBb.map((i: { filename: string }) => i.filename)).toEqual([
-      'gotcha.ogg',
-    ]);
-
-    const ts = renderMediaManifestTs(lib);
-    expect(ts).toContain('export const MEME_BB_HITS_SURVIVOR_ITEMS');
-    expect(ts).toContain('export const MEME_SURVIVOR_HITS_BB_ITEMS');
-  });
 });

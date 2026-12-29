@@ -424,51 +424,6 @@ export function DjModal({
               className="h-2 w-full accent-[#4ea89b]"
             />
           </label>
-
-          <div className="border-t border-[#3b251a] pt-2.5">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-[#e6d2bf]">Meme Audio</span>
-              <button
-                type="button"
-                data-testid="btn-meme-audio-mute"
-                onClick={() => onUpdateAudioSettings({ memeMuted: !audioSettings.memeMuted })}
-                className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium ${
-                  audioSettings.memeMuted
-                    ? 'border-[#d9584f] bg-[#4a221d] text-[#ffd4cf]'
-                    : 'border-[#5a3b29] bg-[#311f16] text-[#e8d5c2]'
-                }`}
-              >
-                {audioSettings.memeMuted ? (
-                  <>
-                    <VolumeX className="h-3 w-3" aria-hidden="true" />
-                    <span>Muted</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-3 w-3" aria-hidden="true" />
-                    <span>On</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <label className="block text-xs text-[#cbb5a2]">
-              <div className="mb-1 flex justify-between">
-                <span>Meme Volume</span>
-                <span className="font-mono tabular-nums">
-                  {Math.round(audioSettings.memeVolume * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                data-testid="slider-meme-volume"
-                value={Math.round(audioSettings.memeVolume * 100)}
-                onChange={(e) => onUpdateAudioSettings({ memeVolume: Number(e.target.value) / 100 })}
-                className="h-2 w-full accent-[#ff8fb1]"
-              />
-            </label>
-          </div>
         </div>
       </div>
     </div>

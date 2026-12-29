@@ -17,9 +17,8 @@ export const PLAYABLE_BOUNDS = {
   maxY: WORLD_HEIGHT - WALL_BOTTOM_TILES * TILE_SIZE, // 928
 } as const;
 
-export const UNLIMITED_FRIENDS = true;
-export const MAX_PLAYERS_PER_ROOM = 1000;
-export const MAX_FRIENDS_PER_ROOM = 999;
+export const MAX_PLAYERS_PER_ROOM = 11;
+export const MAX_FRIENDS_PER_ROOM = 10;
 export const MAIN_ROOM_CODE = 'PARTY1';
 export const PLAYER_NAME_MIN_LENGTH = 1;
 export const PLAYER_NAME_MAX_LENGTH = 16;
@@ -53,6 +52,12 @@ export const FRIEND_COLORS = [
   '#3f8f63', // Meadow sage
   '#7d5ba6', // Mulberry plum
   '#c9822b', // Spiced marigold
+  '#c4516f', // Berry rose
+  '#3b6fb6', // Cobalt blue
+  '#5d8a2f', // Olive leaf
+  '#9c563a', // Terracotta
+  '#2d8c85', // Sea jade
+  '#a67c2e', // Warm ochre
 ] as const;
 
 export const PLAYER_NAME_REGEX = /^[\p{L}\p{N} _-]+$/u;
@@ -67,16 +72,13 @@ export const GIFT_MAX_PER_ROOM = 32;
 
 import {
   DJ_MEDIA_ITEMS,
-  MEME_BB_HITS_SURVIVOR_ITEMS,
-  MEME_SURVIVOR_HITS_BB_ITEMS,
   TV_MEDIA_ITEMS,
   type DjMediaItem,
-  type MemeMediaItem,
   type TvMediaItem,
 } from './generated/mediaManifest.ts';
 
-export { TV_MEDIA_ITEMS, DJ_MEDIA_ITEMS, MEME_BB_HITS_SURVIVOR_ITEMS, MEME_SURVIVOR_HITS_BB_ITEMS };
-export type { TvMediaItem, DjMediaItem, MemeMediaItem };
+export { TV_MEDIA_ITEMS, DJ_MEDIA_ITEMS };
+export type { TvMediaItem, DjMediaItem };
 
 export const INTERACTION_RANGE_DJ = 126;
 export const INTERACTION_RANGE_BALLOON = 88;
@@ -88,6 +90,7 @@ export const INTERACTION_RANGE_WINDOW = 165;
 export const INTERACTION_RANGE_FIREPLACE = 148;
 export const INTERACTION_RANGE_CANDLES = 138;
 export const INTERACTION_RANGE_FRIDGE = 145;
+export const INTERACTION_RANGE_SLAP = 112;
 
 export const COOLDOWN_DJ_MS = 220;
 export const COOLDOWN_BALLOON_POP_MS = 180;
@@ -98,6 +101,7 @@ export const COOLDOWN_AMBIANCE_MS = 180;
 export const COOLDOWN_FRIDGE_MS = 180;
 export const COOLDOWN_THROW_MS = 800;
 export const COOLDOWN_EMOTE_MS = 1200;
+export const COOLDOWN_SLAP_MS = 20_000;
 
 export const CAKE_BALL_SPEED = 460; // px/sec
 export const CAKE_BALL_RADIUS = 8;
@@ -118,6 +122,40 @@ export const FRIDGE_CHILL_RAMP_MS = 5_000;
 export const FIREPLACE_WARMTH_INNER_RADIUS = 115;
 export const FIREPLACE_WARMTH_OUTER_RADIUS = 245;
 export const INTERACTION_RANGE_SEAT = 86;
+export const INTERACTION_RANGE_BOTTLE = 156;
+export const BOTTLE_SPIN_DURATION_MS = 3400;
+export const COOLDOWN_BOTTLE_SPIN_MS = 3800;
+export const BOTTLE_TAG_DURATION_MS = 25_000;
+export const BOTTLE_TAG_LABEL = 'CHODU';
+
+export const INTERACTION_RANGE_MINIBAR = 132;
+export const COOLDOWN_MINIBAR_MS = 250;
+export const COOLDOWN_SPILL_MS = 500;
+export const DRINK_SPILL_DURATION_MS = 32_000;
+export const DRINK_SPILL_MAX_ACTIVE = 18;
+export const DRINK_SPILL_RADIUS = 32;
+export const DRINK_SPILL_ANIM_MS = 750;
+export const SLIP_FALL_DURATION_MS = 1_100;
+export const SLIP_IMMUNITY_MS = 2_600;
+export const SLIP_CHECK_CHANCE_PER_SEC = 0.72;
+export const SLIP_SLIDE_SPEED = 245;
+export const SLIP_SLIDE_WET_DAMPING = 2.0;
+export const SLIP_SLIDE_DRY_DAMPING = 8.5;
+export const SMOKE_EFFECT_DURATION_MS = 20_000;
+
+export const INTERACTION_RANGE_TOILET = 112;
+export const COOLDOWN_TOILET_MS = 2_400;
+export const TOILET_TAG_DURATION_MS = 50_000;
+export const TOILET_TAG_LABEL = 'HAGGU';
+export const TOILET_FLUSH_ANIM_MS = 2_600;
+
+export const DRINK_BOTTLE_COLORS = [
+  '#f2a65a', // Golden whiskey
+  '#5ec7e8', // Blue ice fizz
+  '#d9536f', // Berry mocktail
+  '#66c97a', // Green lime splash
+  '#c48ad1', // Grape punch
+] as const;
 
 export const CAKE_PHYSICS_CONFIG = {
   stunDurationMs: CAKE_STUN_DURATION_MS,
@@ -135,13 +173,21 @@ export const CAKE_PHYSICS_CONFIG = {
 export const ITEM_TYPE_GOLDEN_KEY = 'golden_key';
 export const ITEM_TYPE_CAKE_SLICE = 'cake_slice';
 export const ITEM_TYPE_FRESH_CAKE = 'fresh_cake';
+export const ITEM_TYPE_DRINK_BOTTLE = 'drink_bottle';
 
 export const EFFECT_CAKE_HIT = 'cake_hit';
 export const EFFECT_CAKE_STUNNED = 'cake_stunned';
 export const EFFECT_CAKE_SMEARED = 'cake_smeared';
 export const EFFECT_CAKE_FED = 'cake_fed';
+export const EFFECT_BOTTLE_TAGGED = 'bottle_tagged';
+export const EFFECT_TOILET_TAGGED = 'toilet_tagged';
+export const EFFECT_SMOKING = 'smoking';
+export const EFFECT_SPILLING = 'spilling_drink';
+export const EFFECT_SLIP_FALL = 'slip_fall';
+export const EFFECT_SLIDING = 'wet_sliding';
 
 export const UPLOADED_TRACK_URL = '/assets/aistudio/muc_c97cecc3.mp3';
+export const SLAP_SOUND_URL = '/assets/aistudio/freesound_community-hard-slap-46388_4cb085b8.mp3';
 
 export interface DjTrackInfo {
   index: number;
@@ -239,10 +285,11 @@ export const PARTY_EMOTES = [
   'group_conga',
   'group_circle',
   'group_wave',
+  'slap',
 ] as const;
 export type PartyEmote = (typeof PARTY_EMOTES)[number];
 
-export type EmoteCategory = 'quick' | 'dance' | 'action' | 'couple' | 'group';
+export type EmoteCategory = 'quick' | 'dance' | 'action' | 'tease' | 'couple' | 'group';
 
 export interface EmoteMeta {
   label: string;
@@ -334,6 +381,13 @@ export const EMOTE_META: Record<PartyEmote, EmoteMeta> = {
     category: 'group',
     durationMs: 8000,
     maxParticipants: 4,
+  },
+  slap: {
+    label: 'Teasing Slap',
+    shortLabel: 'Slap',
+    symbol: '👋',
+    category: 'tease',
+    durationMs: 1400,
   },
 };
 

@@ -1,5 +1,4 @@
-import { DJ_TRACKS, type DjState, type DjTrackInfo, type MemeAudioCategory } from '@shared/index.ts';
-import { MemeAudioPlayer } from './MemeAudioPlayer.ts';
+import { DJ_TRACKS, SLAP_SOUND_URL, type DjState, type DjTrackInfo } from '@shared/index.ts';
 
 export type SfxKind =
   | 'pop'
@@ -11,16 +10,22 @@ export type SfxKind =
   | 'smear'
   | 'throw'
   | 'hit'
+  | 'slap'
   | 'gift_send'
   | 'gift_open'
+  | 'bottle_spin'
+  | 'bottle_land'
+  | 'drink'
+  | 'smoke'
+  | 'spill'
+  | 'slip'
+  | 'toilet_flush'
   | 'finale';
 
 export interface AudioSettings {
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
-  memeVolume: number; // 0..1
   muted: boolean;
-  memeMuted: boolean;
 }
 
 /**
@@ -35,6 +40,7 @@ export class AudioEngine {
   private musicGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private audioEl: HTMLAudioElement | null = null;
+  private slapAudioEl: HTMLAudioElement | null = null;
   private currentAudioUrl: string | null = null;
   private playbackGeneration = 0;
   private synthTimer: ReturnType<typeof setInterval> | null = null;
@@ -48,11 +54,8 @@ export class AudioEngine {
   private settings: AudioSettings = {
     musicVolume: 0.65,
     sfxVolume: 0.75,
-    memeVolume: 0.75,
     muted: false,
-    memeMuted: false,
   };
-  private readonly memePlayer = new MemeAudioPlayer();
   private spatialGain = 1;
   private onAutoplayBlockedChange?: (blocked: boolean) => void;
   private onAudioErrorChange?: (error: string | null) => void;
@@ -101,18 +104,9 @@ export class AudioEngine {
     this.settings = {
       musicVolume: Math.max(0, Math.min(1, partial.musicVolume ?? this.settings.musicVolume)),
       sfxVolume: Math.max(0, Math.min(1, partial.sfxVolume ?? this.settings.sfxVolume)),
-      memeVolume: Math.max(0, Math.min(1, partial.memeVolume ?? this.settings.memeVolume)),
       muted: partial.muted ?? this.settings.muted,
-      memeMuted: partial.memeMuted ?? this.settings.memeMuted,
     };
-    this.memePlayer.updateSettings(this.settings.memeVolume, this.settings.muted || this.settings.memeMuted);
     this.applyVolumeGains();
-  }
-
-  playMemeSound(category: MemeAudioCategory, soundId: string): boolean {
-    if (this.settings.muted || this.settings.memeMuted) return false;
-    this.memePlayer.updateSettings(this.settings.memeVolume, this.settings.memeMuted);
-    return this.memePlayer.play(category, soundId);
   }
 
   setSpatialDistanceGain(factor: number): void {
@@ -144,6 +138,45 @@ export class AudioEngine {
     if (this.audioEl) {
       this.audioEl.volume = Math.max(0, Math.min(1, effectiveMusic * 0.85));
       this.audioEl.muted = this.settings.muted;
+    }
+    if (this.slapAudioEl) {
+      this.slapAudioEl.volume = Math.max(0, Math.min(1, effectiveSfx));
+      this.slapAudioEl.muted = this.settings.muted;
+    }
+  }
+
+  private ensureSlapAudioElement(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.slapAudioEl) {
+      try {
+        const el = new Audio(SLAP_SOUND_URL);
+        el.preload = 'auto';
+        el.volume = this.settings.muted ? 0 : Math.max(0, Math.min(1, this.settings.sfxVolume));
+        el.muted = this.settings.muted;
+        this.slapAudioEl = el;
+      } catch {
+        return null;
+      }
+    }
+    return this.slapAudioEl;
+  }
+
+  private playSlapAudio(): boolean {
+    const el = this.ensureSlapAudioElement();
+    if (!el) return false;
+    try {
+      el.volume = this.settings.muted ? 0 : Math.max(0, Math.min(1, this.settings.sfxVolume));
+      el.muted = this.settings.muted;
+      el.currentTime = 0;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // Autoplay or transient decode error: safely ignore
+        });
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -200,6 +233,7 @@ export class AudioEngine {
    * Called on the first user pointer/keyboard gesture to unlock Web Audio & HTML5 audio.
    */
   unlock(): void {
+    this.ensureSlapAudioElement();
     const ctx = this.ensureContext();
     if (ctx && ctx.state === 'suspended') {
       void ctx
@@ -495,11 +529,101 @@ export class AudioEngine {
 
   playSfx(kind: SfxKind): void {
     if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    if (kind === 'slap') {
+      if (this.playSlapAudio()) {
+        return;
+      }
+    }
     const ctx = this.ensureContext();
     const out = this.sfxGain;
     if (!ctx || !out || ctx.state !== 'running') return;
 
     switch (kind) {
+      case 'slap':
+        this.playNoiseBurst(0.08, 2200, 0.72, out);
+        this.playNote(180, 0.09, 'triangle', 0.45, out, 65);
+        break;
+      case 'bottle_spin':
+        this.playNote(740, 0.06, 'sine', 0.24, out, 980);
+        setTimeout(() => this.playNote(860, 0.06, 'sine', 0.2, out, 1080), 90);
+        setTimeout(() => this.playNote(680, 0.06, 'sine', 0.16, out, 880), 210);
+        break;
+      case 'bottle_land':
+        this.playNote(523.25, 0.1, 'triangle', 0.36, out);
+        setTimeout(() => this.playNote(659.25, 0.1, 'triangle', 0.34, out), 85);
+        setTimeout(() => this.playNote(392, 0.24, 'sawtooth', 0.22, out, 293.66), 180);
+        break;
+      case 'drink':
+        this.playNote(480, 0.06, 'sine', 0.24, out, 760);
+        setTimeout(() => this.playNote(660, 0.07, 'sine', 0.22, out, 940), 70);
+        break;
+      case 'smoke':
+        this.playNoiseBurst(0.22, 620, 0.28, out);
+        break;
+      case 'spill':
+        this.playNoiseBurst(0.22, 1100, 0.5, out);
+        this.playNote(320, 0.16, 'sine', 0.22, out, 140);
+        setTimeout(() => this.playNoiseBurst(0.16, 1600, 0.35, out), 90);
+        break;
+      case 'slip':
+        this.playNote(820, 0.18, 'sine', 0.34, out, 220);
+        setTimeout(() => {
+          this.playNoiseBurst(0.14, 900, 0.45, out);
+          this.playNote(150, 0.16, 'triangle', 0.32, out, 70);
+        }, 140);
+        break;
+      case 'toilet_flush': {
+        // Metallic flush lever click
+        this.playNote(920, 0.055, 'square', 0.13, out, 520);
+        // Main rushing swirling water
+        const ctx = this.ctx;
+        if (ctx) {
+          const sampleCount = Math.floor(ctx.sampleRate * 1.9);
+          const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < sampleCount; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.Q.value = 1.6;
+          const now = ctx.currentTime + 0.05;
+          filter.frequency.setValueAtTime(420, now);
+          filter.frequency.exponentialRampToValueAtTime(1380, now + 0.42);
+          filter.frequency.exponentialRampToValueAtTime(520, now + 1.15);
+          filter.frequency.exponentialRampToValueAtTime(240, now + 1.85);
+
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.55, now + 0.16);
+          gain.gain.setValueAtTime(0.52, now + 0.9);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 1.88);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(out);
+          src.start(now);
+          src.stop(now + 1.9);
+        } else {
+          this.playNoiseBurst(1.2, 750, 0.45, out);
+        }
+        // Iconic end-of-flush glug-gurgles
+        const gurgles: Array<[number, number, number]> = [
+          [760, 260, 140],
+          [980, 220, 110],
+          [1190, 185, 95],
+          [1390, 150, 80],
+        ];
+        for (const [delayMs, startHz, endHz] of gurgles) {
+          setTimeout(() => this.playNote(startHz, 0.16, 'sine', 0.24, out, endHz), delayMs);
+        }
+        // Soft tank refill hiss
+        setTimeout(() => this.playNoiseBurst(0.9, 2100, 0.13, out), 1650);
+        break;
+      }
       case 'pop':
         this.playNoiseBurst(0.09, 1450, 0.58, out);
         this.playNote(310, 0.08, 'sine', 0.36, out, 85);
@@ -958,12 +1082,16 @@ export class AudioEngine {
     this.playbackGeneration += 1;
     this.clearRabbitBandTimers();
     this.stopAllMusic();
-    this.memePlayer.dispose();
     if (this.audioEl) {
       this.audioEl.onerror = null;
       this.audioEl.src = '';
       this.audioEl = null;
       this.currentAudioUrl = null;
+    }
+    if (this.slapAudioEl) {
+      this.slapAudioEl.pause();
+      this.slapAudioEl.src = '';
+      this.slapAudioEl = null;
     }
     if (this.ctx) {
       void this.ctx.close().catch(() => {});

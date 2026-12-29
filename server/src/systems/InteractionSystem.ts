@@ -19,10 +19,15 @@ export class InteractionSystem {
   private readonly seenEventIds = new Set<string>();
   private readonly eventIdOrder: string[] = [];
 
-  checkCooldown(playerId: string, actionKey: string, cooldownMs: number, now: number): RoomErrorData | null {
+  getRemainingCooldownMs(playerId: string, actionKey: string, cooldownMs: number, now: number): number {
     const key = `${playerId}:${actionKey}`;
-    const last = this.cooldowns.get(key) ?? 0;
-    if (now - last < cooldownMs) {
+    const last = this.cooldowns.get(key);
+    if (last === undefined) return 0;
+    return Math.max(0, cooldownMs - (now - last));
+  }
+
+  checkCooldown(playerId: string, actionKey: string, cooldownMs: number, now: number): RoomErrorData | null {
+    if (this.getRemainingCooldownMs(playerId, actionKey, cooldownMs, now) > 0) {
       return {
         code: 'COOLDOWN',
         message: 'Please wait a moment before trying that again.',
