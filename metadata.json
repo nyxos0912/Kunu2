@@ -1,0 +1,6 @@
+{
+  "name": "Birthday Party Room",
+  "description": "A private 4-player top-down pixel-art multiplayer birthday party game foundation built with React, Canvas 2D, Express, and Socket.IO.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,776 @@
+import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  Armchair,
+  CakeSlice,
+  Disc3,
+  Flame,
+  Gift,
+  Heart,
+  KeyRound,
+  Moon,
+  PanelTopClose,
+  PanelTopOpen,
+  Refrigerator,
+  Scissors,
+  Smile,
+  Sparkles,
+  Square,
+  Sun,
+  Target,
+  Tv,
+  Wind,
+  Zap,
+} from 'lucide-react';
+import {
+  EMOTE_META,
+  type CandleTargetId,
+  type LightingMode,
+  type PartyEmote,
+} from '@shared/index.ts';
+import type { JoinableDanceInvite } from '../game/GameController.ts';
+import type { InteractionEligibility } from '../game/interactionHelpers.ts';
+import { EmotePicker } from './EmotePicker.tsx';
+import { VirtualJoystick } from './VirtualJoystick.tsx';
+
+interface MobileControlsProps {
+  disabled: boolean;
+  eligibility: InteractionEligibility;
+  isBirthdayBoy: boolean;
+  lightingMode: LightingMode;
+  onJoystickChange: (x: number, y: number) => void;
+  onCakeAimChange: (aim: { x: number; y: number } | null) => void;
+  onThrowCake: (aimX?: number, aimY?: number) => void;
+  onPopBalloon: () => void;
+  onOpenDj: () => void;
+  onSetLighting: (mode: LightingMode) => void;
+  onOpenTv: () => void;
+  onToggleWindow: (windowIndex?: number) => void;
+  onToggleFireplace: () => void;
+  onToggleCandles: (candleTarget?: CandleTargetId) => void;
+  onToggleFridge: () => void;
+  onTakeFridgeCake: () => void;
+  onPlaceFreshCake: () => void;
+  onOpenGift: () => void;
+  onUnlockCake: () => void;
+  onCutCake: () => void;
+  onTakeSlice: () => void;
+  onFeed: () => void;
+  onSmear: () => void;
+  onSlap: (targetPlayerId: string) => void;
+  slapCooldownSec?: number;
+  onSendEmote: (emote: PartyEmote, groupId?: string) => void;
+  onCancelDance?: () => void;
+  onToggleSeat?: (seatId?: string) => void;
+  activeDance?: PartyEmote | null;
+  joinableDance?: JoinableDanceInvite | null;
+}
+
+interface ActionButtonProps {
+  testId: string;
+  label: string;
+  icon: ReactNode;
+  accent: 'gold' | 'pop' | 'dj' | 'party' | 'moon' | 'tv' | 'gift' | 'fun' | 'neutral';
+  badge?: number;
+  disabled?: boolean;
+  onTrigger: () => void;
+}
+
+const ACCENT_STYLES: Record<ActionButtonProps['accent'], { idle: string; active: string }> = {
+  gold: {
+    idle: 'border-[#ffe082]/90 bg-[#a8741e]/92 text-[#fff8e1] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#d4972a] scale-95',
+  },
+  pop: {
+    idle: 'border-[#ff9bb3]/90 bg-[#9e355b]/90 text-[#fff0f4] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#c94775] scale-95',
+  },
+  dj: {
+    idle: 'border-[#7de0cf]/90 bg-[#1f6b64]/90 text-[#e8fffb] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#2c948b] scale-95',
+  },
+  party: {
+    idle: 'border-[#f08cff]/90 bg-[#5b2170]/92 text-[#fde8ff] shadow-[0_4px_14px_rgba(180,70,240,0.38)]',
+    active: 'border-white bg-[#82329e] scale-95',
+  },
+  moon: {
+    idle: 'border-[#96c0ff]/90 bg-[#1e3152]/92 text-[#e8f2ff] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#2d4a7a] scale-95',
+  },
+  tv: {
+    idle: 'border-[#91c4ff]/90 bg-[#1f4d78]/90 text-[#ecf6ff] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#2e6da6] scale-95',
+  },
+  gift: {
+    idle: 'border-[#f5c878]/90 bg-[#7a3f7d]/90 text-[#fdf2ff] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#9f54a3] scale-95',
+  },
+  fun: {
+    idle: 'border-[#ffc2d1]/90 bg-[#b5486e]/92 text-[#fff5f8] shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
+    active: 'border-white bg-[#db5e89] scale-95',
+  },
+  neutral: {
+    idle: 'border-[#c89854]/65 bg-[#231510]/82 text-[#f6e4cd] shadow-[0_4px_12px_rgba(0,0,0,0.38)]',
+    active: 'border-[#f2c14e] bg-[#3d251a] scale-95',
+  },
+};
+
+const AIM_MAX_RADIUS = 30;
+const AIM_DEAD_ZONE = 0.16;
+
+/**
+ * Dual-purpose CAKE aim joystick:
+ * - Drag in any direction to aim with the live dotted trajectory line in the game world.
+ * - Release to fire the cake ball along that aimed vector.
+ * - Quick tap fires straight forward along your facing direction.
+ * Uses independent pointerId tracking so moving with the left joystick works simultaneously.
+ */
+function CakeAimJoystick({
+  disabled,
+  throwLabel = 'CAKE',
+  onAimChange,
+  onFire,
+}: {
+  disabled: boolean;
+  throwLabel?: string;
+  onAimChange: (aim: { x: number; y: number } | null) => void;
+  onFire: (aimX?: number, aimY?: number) => void;
+}) {
+  const baseRef = useRef<HTMLDivElement | null>(null);
+  const knobRef = useRef<HTMLDivElement | null>(null);
+  const centerRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const aimVecRef = useRef<{ x: number; y: number } | null>(null);
+  const [aiming, setAiming] = useState(false);
+
+  const onAimChangeRef = useRef(onAimChange);
+  onAimChangeRef.current = onAimChange;
+
+  const setKnobTransform = useCallback((x: number, y: number) => {
+    const knob = knobRef.current;
+    if (knob) {
+      knob.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    }
+  }, []);
+
+  const cacheCenter = useCallback(() => {
+    const base = baseRef.current;
+    if (!base) return null;
+    const rect = base.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    centerRef.current = center;
+    return center;
+  }, []);
+
+  const updateFromPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const center = centerRef.current ?? cacheCenter();
+      if (!center) return;
+      const dx = clientX - center.x;
+      const dy = clientY - center.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 0.001) {
+        setKnobTransform(0, 0);
+        if (aimVecRef.current !== null) {
+          aimVecRef.current = null;
+          onAimChangeRef.current(null);
+        }
+        return;
+      }
+      const clamped = dist > AIM_MAX_RADIUS ? AIM_MAX_RADIUS : dist;
+      const dirX = dx / dist;
+      const dirY = dy / dist;
+
+      setKnobTransform(dirX * clamped, dirY * clamped);
+
+      if (clamped / AIM_MAX_RADIUS < AIM_DEAD_ZONE) {
+        if (aimVecRef.current !== null) {
+          aimVecRef.current = null;
+          onAimChangeRef.current(null);
+        }
+      } else {
+        const dir = { x: dirX, y: dirY };
+        aimVecRef.current = dir;
+        onAimChangeRef.current(dir);
+      }
+    },
+    [cacheCenter, setKnobTransform],
+  );
+
+  const cancelAim = useCallback(() => {
+    pointerIdRef.current = null;
+    centerRef.current = null;
+    aimVecRef.current = null;
+    setAiming(false);
+    setKnobTransform(0, 0);
+    onAimChangeRef.current(null);
+  }, [setKnobTransform]);
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || pointerIdRef.current !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pointerIdRef.current = event.pointerId;
+    cacheCenter();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic event fallback
+    }
+    setAiming(true);
+    updateFromPoint(event.clientX, event.clientY);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    updateFromPoint(event.clientX, event.clientY);
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const finalAim = aimVecRef.current;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+    cancelAim();
+    if (finalAim) {
+      onFire(finalAim.x, finalAim.y);
+    } else {
+      onFire();
+    }
+  };
+
+  const handleCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelAim();
+  };
+
+  return (
+    <div
+      ref={baseRef}
+      role="application"
+      aria-label="Cake aim joystick"
+      data-testid="btn-action-cake"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handleCancel}
+      onLostPointerCapture={handleCancel}
+      className={`touch-control pointer-events-auto relative flex h-[88px] w-[88px] items-center justify-center rounded-full border-2 backdrop-blur-[2px] select-none landscape:h-[82px] landscape:w-[82px] ${
+        aiming
+          ? 'border-[#ffe5a3] bg-[#5c2320]/75 shadow-[0_0_22px_rgba(255,140,165,0.45)]'
+          : 'border-[#ffd9a0]/75 bg-[#3b1c19]/65 shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
+      } ${disabled ? 'opacity-40' : ''}`}
+    >
+      {/* Aim direction ticks */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 border-t-2 border-l-2 border-[#ffd9a0]/65"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 border-r-2 border-b-2 border-[#ffd9a0]/65"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-[#ffd9a0]/65"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 border-t-2 border-r-2 border-[#ffd9a0]/65"
+      />
+
+      {/* Inner aim reticle ring */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none h-9 w-9 rounded-full border border-dashed border-[#ffd9a0]/35"
+      />
+
+      {/* Draggable frosting thumb knob */}
+      <div
+        ref={knobRef}
+        aria-hidden="true"
+        style={{
+          transform: 'translate3d(0px, 0px, 0)',
+        }}
+        className={`pointer-events-none absolute flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 shadow-lg will-change-transform ${
+          aiming
+            ? 'border-white bg-[#d95b4e] text-[#fff8ee]'
+            : 'border-[#ffe2b3] bg-[#b8473c]/95 text-[#fff7eb]'
+        }`}
+      >
+        <Target className="h-4 w-4" aria-hidden="true" />
+        <span className="font-display text-[8px] leading-none font-bold tracking-wide">
+          {aiming ? 'AIM' : throwLabel}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Dedicated mobile action button using Pointer Events with independent pointerId
+ * tracking so pressing/releasing one button never affects the joysticks or other buttons.
+ */
+function PointerActionButton({
+  testId,
+  label,
+  icon,
+  accent,
+  badge,
+  disabled = false,
+  onTrigger,
+}: ActionButtonProps) {
+  const pointerIdRef = useRef<number | null>(null);
+  const [pressed, setPressed] = useState(false);
+
+  const release = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pointerIdRef.current = null;
+    setPressed(false);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore release errors when pointer was lost.
+    }
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (disabled || pointerIdRef.current !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pointerIdRef.current = event.pointerId;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic event fallback.
+    }
+    setPressed(true);
+    onTrigger();
+  };
+
+  const handleLostCapture = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    pointerIdRef.current = null;
+    setPressed(false);
+  };
+
+  const style = ACCENT_STYLES[accent];
+
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={label}
+      disabled={disabled}
+      onPointerDown={handlePointerDown}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={handleLostCapture}
+      className={`touch-control pointer-events-auto relative flex h-12 min-w-12 flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-2.5 font-display uppercase tracking-wide backdrop-blur-[2px] transition-transform select-none disabled:opacity-40 landscape:h-12 landscape:min-w-12 ${
+        pressed ? style.active : style.idle
+      }`}
+    >
+      <span className="pointer-events-none flex items-center justify-center">{icon}</span>
+      <span className="pointer-events-none text-[9px] leading-none font-bold">{label}</span>
+      {badge !== undefined && badge > 0 && (
+        <span className="pointer-events-none absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border border-[#fff3d6] bg-[#d9483b] px-1 font-sans text-[10px] font-bold text-white tabular-nums">
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * Full dual-stick touch control layer for Android & mobile browsers.
+ * - Left joystick: analog movement.
+ * - Right joystick (CAKE): drag to aim with dotted trajectory line, release to fire.
+ * - Independent Pointer Events (`pointerId`) on every control.
+ */
+export function MobileControls({
+  disabled,
+  eligibility,
+  isBirthdayBoy,
+  lightingMode,
+  onJoystickChange,
+  onCakeAimChange,
+  onThrowCake,
+  onPopBalloon,
+  onOpenDj,
+  onSetLighting,
+  onOpenTv,
+  onToggleWindow,
+  onToggleFireplace,
+  onToggleCandles,
+  onToggleFridge,
+  onTakeFridgeCake,
+  onPlaceFreshCake,
+  onOpenGift,
+  onUnlockCake,
+  onCutCake,
+  onTakeSlice,
+  onFeed,
+  onSmear,
+  onSlap,
+  slapCooldownSec = 0,
+  onSendEmote,
+  onCancelDance,
+  onToggleSeat,
+  activeDance,
+  joinableDance,
+}: MobileControlsProps) {
+  const [emoteOpen, setEmoteOpen] = useState(false);
+
+  const showGiftButton =
+    eligibility.canSendGift ||
+    (isBirthdayBoy && (eligibility.nearGiftCorner || eligibility.unopenedGiftCount > 0));
+
+  return (
+    <div
+      className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none"
+      data-testid="mobile-controls"
+    >
+      {/* Bottom-left analog movement joystick */}
+      <div
+        className="pointer-events-none absolute bottom-4 left-4 landscape:bottom-3 landscape:left-4"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+        }}
+      >
+        <VirtualJoystick disabled={disabled} onChange={onJoystickChange} />
+      </div>
+
+      {/* Bottom-right dedicated action cluster + CAKE aim joystick */}
+      <div
+        className="pointer-events-none absolute right-3 bottom-4 flex flex-col items-end gap-2 landscape:right-4 landscape:bottom-3"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingRight: 'env(safe-area-inset-right)',
+        }}
+      >
+        {/* Expandable grouped emote & dance picker */}
+        {emoteOpen && (
+          <EmotePicker
+            compact
+            testIdPrefix="mobile-emote"
+            onSelect={(emote) => {
+              onSendEmote(emote);
+              setEmoteOpen(false);
+            }}
+          />
+        )}
+
+        {/* Contextual dedicated buttons row */}
+        <div className="pointer-events-none flex max-w-[62vw] flex-wrap-reverse items-end justify-end gap-2 landscape:max-w-[54vw]">
+          {joinableDance && (
+            <PointerActionButton
+              testId="btn-action-join-dance"
+              label="JOIN"
+              accent={EMOTE_META[joinableDance.emote].category === 'couple' ? 'fun' : 'dj'}
+              disabled={disabled}
+              icon={<span className="text-sm leading-none">{EMOTE_META[joinableDance.emote].symbol}</span>}
+              onTrigger={() => onSendEmote(joinableDance.emote, joinableDance.groupId)}
+            />
+          )}
+
+          {eligibility.canPlaceFreshCake && (
+            <PointerActionButton
+              testId="btn-action-place-cake"
+              label="SET CAKE"
+              accent="gold"
+              disabled={disabled}
+              icon={<CakeSlice className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onPlaceFreshCake}
+            />
+          )}
+
+          {eligibility.canUnlockCake && (
+            <PointerActionButton
+              testId="btn-action-unlock"
+              label="UNLOCK"
+              accent="gold"
+              disabled={disabled}
+              icon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onUnlockCake}
+            />
+          )}
+
+          {eligibility.canCutCake && (
+            <PointerActionButton
+              testId="btn-action-cut"
+              label="CUT"
+              accent="gold"
+              disabled={disabled}
+              icon={<Scissors className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onCutCake}
+            />
+          )}
+
+          {eligibility.canTakeSlice && (
+            <PointerActionButton
+              testId="btn-action-take"
+              label="TAKE"
+              accent="gold"
+              disabled={disabled}
+              icon={<CakeSlice className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onTakeSlice}
+            />
+          )}
+
+          {eligibility.nearFridge && (
+            <>
+              <PointerActionButton
+                testId="btn-action-fridge"
+                label={eligibility.fridgeIsOpen ? 'CLOSE' : 'FRIDGE'}
+                accent={eligibility.fridgeIsOpen ? 'moon' : 'tv'}
+                disabled={disabled}
+                icon={<Refrigerator className="h-4 w-4" aria-hidden="true" />}
+                onTrigger={onToggleFridge}
+              />
+              {eligibility.canTakeFridgeCake && (
+                <PointerActionButton
+                  testId="btn-action-take-fridge-cake"
+                  label="CAKE"
+                  accent="gold"
+                  disabled={disabled}
+                  icon={<CakeSlice className="h-4 w-4" aria-hidden="true" />}
+                  onTrigger={onTakeFridgeCake}
+                />
+              )}
+            </>
+          )}
+
+          {eligibility.canFeed && (
+            <PointerActionButton
+              testId="btn-action-feed"
+              label="FEED"
+              accent="fun"
+              disabled={disabled}
+              icon={<Heart className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onFeed}
+            />
+          )}
+
+          {eligibility.canSmear && (
+            <PointerActionButton
+              testId="btn-action-smear"
+              label="SMEAR"
+              accent="fun"
+              disabled={disabled}
+              icon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onSmear}
+            />
+          )}
+
+          {eligibility.canSlap && eligibility.slapTarget && (
+            <PointerActionButton
+              testId="btn-action-slap"
+              label={slapCooldownSec > 0 ? `SLAP ${slapCooldownSec}s` : 'SLAP'}
+              accent="pop"
+              disabled={disabled || slapCooldownSec > 0}
+              icon={<span className="text-sm leading-none" aria-hidden="true">👋</span>}
+              onTrigger={() => onSlap(eligibility.slapTarget!.id)}
+            />
+          )}
+
+          {eligibility.nearestBalloon && (
+            <PointerActionButton
+              testId="btn-action-pop"
+              label="POP"
+              accent="pop"
+              disabled={disabled}
+              icon={<Zap className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onPopBalloon}
+            />
+          )}
+
+          {eligibility.nearDj && (
+            <>
+              {lightingMode !== 'party' ? (
+                <PointerActionButton
+                  testId="btn-action-party-mode"
+                  label="PARTY"
+                  accent="party"
+                  disabled={disabled}
+                  icon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
+                  onTrigger={() => onSetLighting('party')}
+                />
+              ) : (
+                <PointerActionButton
+                  testId="btn-action-party-off"
+                  label="NATURAL"
+                  accent="moon"
+                  disabled={disabled}
+                  icon={<Moon className="h-4 w-4" aria-hidden="true" />}
+                  onTrigger={() => onSetLighting('natural')}
+                />
+              )}
+
+              {lightingMode === 'normal' ? (
+                <PointerActionButton
+                  testId="btn-action-natural-only"
+                  label="MOON"
+                  accent="moon"
+                  disabled={disabled}
+                  icon={<Moon className="h-4 w-4" aria-hidden="true" />}
+                  onTrigger={() => onSetLighting('natural')}
+                />
+              ) : (
+                <PointerActionButton
+                  testId="btn-action-lights-on"
+                  label="LIGHTS"
+                  accent="gold"
+                  disabled={disabled}
+                  icon={<Sun className="h-4 w-4" aria-hidden="true" />}
+                  onTrigger={() => onSetLighting('normal')}
+                />
+              )}
+
+              <PointerActionButton
+                testId="btn-action-dj"
+                label="DJ"
+                accent="dj"
+                disabled={disabled}
+                icon={<Disc3 className="h-4 w-4" aria-hidden="true" />}
+                onTrigger={onOpenDj}
+              />
+            </>
+          )}
+
+          {eligibility.nearTv && (
+            <PointerActionButton
+              testId="btn-action-tv"
+              label="TV"
+              accent="tv"
+              disabled={disabled}
+              icon={<Tv className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onOpenTv}
+            />
+          )}
+
+          {eligibility.nearWindowIndex !== null && (
+            <PointerActionButton
+              testId="btn-action-window"
+              label={eligibility.isNearestWindowClosed ? 'OPEN' : 'CLOSE'}
+              accent="moon"
+              disabled={disabled}
+              icon={
+                eligibility.isNearestWindowClosed ? (
+                  <PanelTopOpen className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <PanelTopClose className="h-4 w-4" aria-hidden="true" />
+                )
+              }
+              onTrigger={() => onToggleWindow(eligibility.nearWindowIndex ?? undefined)}
+            />
+          )}
+
+          {eligibility.nearFireplace && (
+            <PointerActionButton
+              testId="btn-action-fireplace"
+              label={eligibility.fireplaceLit ? 'OUT FIRE' : 'FIRE'}
+              accent={eligibility.fireplaceLit ? 'moon' : 'gold'}
+              disabled={disabled}
+              icon={<Flame className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onToggleFireplace}
+            />
+          )}
+
+          {eligibility.nearCandleTarget !== null && (
+            <PointerActionButton
+              testId="btn-action-candles"
+              label={eligibility.isNearestCandleLit ? 'BLOW' : 'CANDLE'}
+              accent={eligibility.isNearestCandleLit ? 'moon' : 'gold'}
+              disabled={disabled}
+              icon={
+                eligibility.isNearestCandleLit ? (
+                  <Wind className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Flame className="h-4 w-4" aria-hidden="true" />
+                )
+              }
+              onTrigger={() => onToggleCandles(eligibility.nearCandleTarget ?? undefined)}
+            />
+          )}
+
+          {showGiftButton && (
+            <PointerActionButton
+              testId="btn-action-gift"
+              label="GIFT"
+              accent="gift"
+              badge={isBirthdayBoy ? eligibility.unopenedGiftCount : undefined}
+              disabled={disabled}
+              icon={<Gift className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={onOpenGift}
+            />
+          )}
+
+          {(eligibility.isSitting || eligibility.nearSeat) && onToggleSeat && (
+            <PointerActionButton
+              testId="btn-action-seat"
+              label={eligibility.isSitting ? 'STAND' : 'SIT'}
+              accent={eligibility.isSitting ? 'moon' : 'dj'}
+              disabled={disabled}
+              icon={<Armchair className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={() => onToggleSeat(eligibility.nearSeat?.id)}
+            />
+          )}
+        </div>
+
+        {/* Bottom primary row: Cancel Dance stacked directly above Emote toggle + CAKE aim joystick */}
+        <div className="pointer-events-none flex items-end gap-2.5">
+          <div className="pointer-events-none flex flex-col items-center gap-1.5">
+            {activeDance && onCancelDance && (
+              <PointerActionButton
+                testId="btn-action-cancel-dance"
+                label="CANCEL"
+                accent="pop"
+                disabled={disabled}
+                icon={<Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}
+                onTrigger={onCancelDance}
+              />
+            )}
+
+            <PointerActionButton
+              testId="btn-action-emote"
+              label="EMOTE"
+              accent="neutral"
+              disabled={disabled}
+              icon={<Smile className="h-4 w-4" aria-hidden="true" />}
+              onTrigger={() => setEmoteOpen((prev) => !prev)}
+            />
+          </div>
+
+          <CakeAimJoystick
+            disabled={disabled}
+            throwLabel={
+              eligibility.heldThrowKind === 'whole_cake'
+                ? 'THROW'
+                : eligibility.heldThrowKind === 'cake_slice'
+                  ? 'SLICE'
+                  : 'CAKE'
+            }
+            onAimChange={onCakeAimChange}
+            onFire={onThrowCake}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
