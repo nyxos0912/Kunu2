@@ -26,6 +26,7 @@ interface InternalNpc extends StaffNpcState {
   kissingPlayerId?: string | null;
   kissingUntil?: number | null;
   coupleDancing?: boolean;
+  clappingUntil?: number | null;
 }
 
 type DiningTaskPhase =
@@ -305,6 +306,22 @@ export class StaffSystem {
         pauseUntil: now + 5_000,
         nextGreetingAt: now + 27_000,
       },
+      {
+        id: 'npc_girlfriend',
+        role: 'girlfriend',
+        name: 'Maya · GF',
+        position: { x: 642, y: 266 },
+        facing: 'down',
+        animationState: 'idle',
+        carryingKind: 'none',
+        speechText: null,
+        speechExpiresAt: null,
+        waypoints: [],
+        patrolPoints: [],
+        patrolIndex: 0,
+        pauseUntil: 0,
+        nextGreetingAt: now + 6_000,
+      },
     ];
   }
 
@@ -423,6 +440,83 @@ export class StaffSystem {
     npc.pauseUntil = now + 800;
     npc.speechText = 'That was lovely! ✨';
     npc.speechExpiresAt = now + 2_200;
+    return true;
+  }
+
+  getGirlfriend(): StaffNpcState | null {
+    const npc = this.getInternalNpc('girlfriend');
+    return npc ? this.toPublicNpc(npc) : null;
+  }
+
+  celebrateCakeCut(kind: 'unlock' | 'cut', now: number): void {
+    const gf = this.getInternalNpc('girlfriend');
+    if (!gf) return;
+    gf.clappingUntil = now + 9_500;
+    gf.speechText =
+      kind === 'cut'
+        ? 'Yay! Happy Birthday baby! 👏🎉'
+        : 'So excited for your cake, love! 👏💕';
+    gf.speechExpiresAt = now + 5_500;
+    gf.nextGreetingAt = now + 14_000;
+  }
+
+  gfDance(player: Player, now: number): { ok: boolean; name: string } | null {
+    const gf = this.getInternalNpc('girlfriend');
+    if (!gf) return null;
+    gf.animationState = 'idle';
+    gf.facing = faceToward(gf.position, player.position, gf.facing);
+    gf.coupleDancing = false;
+    gf.kissingPlayerId = null;
+    gf.kissingUntil = null;
+    gf.pauseUntil = now + 9_500;
+    gf.speechText = "Let's dance, baby! ♪💕";
+    gf.speechExpiresAt = now + 3_500;
+    gf.nextGreetingAt = now + 14_000;
+    return { ok: true, name: gf.name };
+  }
+
+  gfCloseDance(player: Player, now: number): { ok: boolean; name: string } | null {
+    const gf = this.getInternalNpc('girlfriend');
+    if (!gf) return null;
+    const sideOffset = gf.position.x >= player.position.x ? 14 : -14;
+    gf.position.x = player.position.x + sideOffset;
+    gf.position.y = player.position.y + 1;
+    gf.facing = sideOffset > 0 ? 'left' : 'right';
+    gf.animationState = 'idle';
+    gf.kissingPlayerId = player.id;
+    gf.kissingUntil = now + 24_000;
+    gf.coupleDancing = true;
+    gf.pauseUntil = now + 24_500;
+    gf.speechText = 'Hold me close, love... 💕';
+    gf.speechExpiresAt = now + 4_500;
+    gf.nextGreetingAt = now + 22_000;
+    return { ok: true, name: gf.name };
+  }
+
+  gfKiss(player: Player, now: number): { ok: boolean; name: string } | null {
+    const gf = this.getInternalNpc('girlfriend');
+    if (!gf) return null;
+    gf.animationState = 'idle';
+    gf.facing = faceToward(gf.position, player.position, gf.facing);
+    const keepCouple = Boolean(gf.coupleDancing && gf.kissingPlayerId === player.id);
+    gf.kissingPlayerId = player.id;
+    gf.kissingUntil = now + 12_000;
+    gf.coupleDancing = keepCouple;
+    gf.pauseUntil = now + 12_500;
+    gf.speechText = 'Mwah! Happy Birthday baby! 💋💕';
+    gf.speechExpiresAt = now + 4_000;
+    gf.nextGreetingAt = now + 16_000;
+    return { ok: true, name: gf.name };
+  }
+
+  gfDismiss(playerId: string, now: number): boolean {
+    const gf = this.getInternalNpc('girlfriend');
+    if (!gf || gf.kissingPlayerId !== playerId) return false;
+    gf.kissingPlayerId = null;
+    gf.kissingUntil = null;
+    gf.coupleDancing = false;
+    gf.speechText = "Always right beside you, love! 💕";
+    gf.speechExpiresAt = now + 2_600;
     return true;
   }
 
@@ -741,6 +835,108 @@ export class StaffSystem {
       }
     }
 
+    // Birthday Boy's devoted Girlfriend (Maya) — always stays right with him, cares for him & claps during cake cutting
+    const gfNpc = this.getInternalNpc('girlfriend');
+    if (gfNpc) {
+      if (gfNpc.clappingUntil && now >= gfNpc.clappingUntil) {
+        gfNpc.clappingUntil = null;
+        changed = true;
+      }
+
+      let bb: Player | null = null;
+      for (const p of players.values()) {
+        if (p.role === 'birthday_boy' && p.connectionStatus === 'connected') {
+          bb = p;
+          break;
+        }
+      }
+
+      if (!bb) {
+        if (gfNpc.kissingPlayerId || gfNpc.coupleDancing) {
+          gfNpc.kissingPlayerId = null;
+          gfNpc.kissingUntil = null;
+          gfNpc.coupleDancing = false;
+          changed = true;
+        }
+        if (gfNpc.animationState !== 'idle') {
+          gfNpc.animationState = 'idle';
+          changed = true;
+        }
+      } else {
+        const isClapping = Boolean(gfNpc.clappingUntil && gfNpc.clappingUntil > now);
+        if (gfNpc.kissingPlayerId === bb.id && gfNpc.kissingUntil && now >= gfNpc.kissingUntil) {
+          gfNpc.kissingPlayerId = null;
+          gfNpc.kissingUntil = null;
+          gfNpc.coupleDancing = false;
+          changed = true;
+        }
+
+        if (gfNpc.coupleDancing && gfNpc.kissingPlayerId === bb.id) {
+          // Stay locked warmly beside the Birthday Boy in close slow-dance embrace
+          const sideOffset = gfNpc.position.x >= bb.position.x ? 14 : -14;
+          const desiredX = bb.position.x + sideOffset;
+          const desiredY = bb.position.y + 1;
+          if (Math.hypot(gfNpc.position.x - desiredX, gfNpc.position.y - desiredY) > 1.2) {
+            gfNpc.position.x += (desiredX - gfNpc.position.x) * Math.min(1, dt * 10);
+            gfNpc.position.y += (desiredY - gfNpc.position.y) * Math.min(1, dt * 10);
+            changed = true;
+          }
+          gfNpc.animationState = 'idle';
+          const nextFacing: FacingDirection = sideOffset > 0 ? 'left' : 'right';
+          if (gfNpc.facing !== nextFacing) {
+            gfNpc.facing = nextFacing;
+            changed = true;
+          }
+        } else {
+          // Always follow him lovingly across the entire room
+          const sidePref = gfNpc.position.x < bb.position.x - 10 ? -28 : 28;
+          const targetX = bb.position.x + sidePref;
+          const targetY = bb.position.y + 2;
+          const distToBb = distanceBetween(gfNpc.position, bb.position);
+          const dx = targetX - gfNpc.position.x;
+          const dy = targetY - gfNpc.position.y;
+          const distToSlot = Math.hypot(dx, dy);
+
+          if (distToBb > 42 && distToSlot > 8) {
+            const followSpeed =
+              distToBb > 160 ? STAFF_WALK_SPEED * 1.48 : STAFF_WALK_SPEED * 1.18;
+            const step = Math.min(distToSlot, followSpeed * dt);
+            gfNpc.position.x += (dx / distToSlot) * step;
+            gfNpc.position.y += (dy / distToSlot) * step;
+            gfNpc.facing = faceToward(gfNpc.position, bb.position, gfNpc.facing);
+            gfNpc.animationState = 'walk';
+            changed = true;
+          } else {
+            if (gfNpc.animationState !== 'idle') {
+              gfNpc.animationState = 'idle';
+              changed = true;
+            }
+            const lookFacing = faceToward(gfNpc.position, bb.position, gfNpc.facing);
+            if (gfNpc.facing !== lookFacing) {
+              gfNpc.facing = lookFacing;
+              changed = true;
+            }
+          }
+        }
+
+        // Sweet caring lines when standing close and not clapping/busy
+        if (!isClapping && !gfNpc.speechText && now >= gfNpc.nextGreetingAt) {
+          const careLines = [
+            'Happy Birthday baby! 💕',
+            'Are you having fun, love?',
+            'Need a drink, sweetheart?',
+            'You look so handsome! 😘',
+            'Always right here with you! 💕',
+            'My favorite person ever! ✨',
+          ];
+          gfNpc.speechText = careLines[Math.floor(now / 1000) % careLines.length];
+          gfNpc.speechExpiresAt = now + 3_400;
+          gfNpc.nextGreetingAt = now + 20_000;
+          changed = true;
+        }
+      }
+    }
+
     // Dining Table Waitress state machine
     const diningNpc = this.getInternalNpc('dining_waitress');
     if (diningNpc) {
@@ -975,6 +1171,7 @@ export class StaffSystem {
       kissingPlayerId: npc.kissingUntil && npc.kissingUntil > now ? (npc.kissingPlayerId ?? null) : null,
       kissingUntil: npc.kissingUntil && npc.kissingUntil > now ? npc.kissingUntil : null,
       coupleDancing: Boolean(npc.coupleDancing && npc.kissingUntil && npc.kissingUntil > now),
+      clappingUntil: npc.clappingUntil && npc.clappingUntil > now ? npc.clappingUntil : null,
     };
   }
 }

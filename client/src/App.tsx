@@ -451,6 +451,22 @@ export function App() {
     void controllerRef.current?.controlStaff('dancer_dismiss', npcId);
   }, []);
 
+  const handleGfDance = useCallback(() => {
+    void controllerRef.current?.controlStaff('gf_dance');
+  }, []);
+
+  const handleGfCloseDance = useCallback(() => {
+    void controllerRef.current?.controlStaff('gf_close_dance');
+  }, []);
+
+  const handleGfKiss = useCallback(() => {
+    void controllerRef.current?.controlStaff('gf_kiss');
+  }, []);
+
+  const handleGfDismiss = useCallback(() => {
+    void controllerRef.current?.controlStaff('gf_dismiss');
+  }, []);
+
   const handleSendEmote = useCallback((emote: PartyEmote, groupId?: string) => {
     void controllerRef.current?.sendEmote(emote, groupId);
   }, []);
@@ -765,6 +781,69 @@ export function App() {
               </button>
             </div>
           )}
+
+          {/* Compact bottom bar for Birthday Boy's girlfriend Maya (Dance, Close Dance, Kiss anytime!) */}
+          {isInGame &&
+            activeModal === 'none' &&
+            !eligibility.kissingDancer &&
+            eligibility.nearGirlfriend && (
+              <div
+                role="dialog"
+                aria-label="Girlfriend Maya actions"
+                data-testid="gf-action-bar"
+                className={`rpg-panel pointer-events-auto absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border-2 border-[#ff85b3] bg-[#361529]/95 px-2.5 py-1.5 shadow-[0_6px_22px_rgba(255,70,145,0.4)] backdrop-blur-sm ${
+                  showTouchControls
+                    ? 'bottom-[70px] landscape:bottom-[62px]'
+                    : 'bottom-16'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1 whitespace-nowrap px-1 text-xs font-semibold text-[#fff0f6]">
+                  <Heart className="h-3.5 w-3.5 fill-current text-[#ff85b3]" aria-hidden="true" />
+                  <span>
+                    {eligibility.nearGirlfriend.coupleDancing ? 'Maya · Close 💕' : 'Maya'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  data-testid="btn-gf-dance"
+                  onClick={handleGfDance}
+                  className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border border-[#ffd68a] bg-[#6e471a] px-2.5 text-[11px] font-bold text-[#fff5dc] shadow transition-transform hover:scale-105 active:scale-95"
+                >
+                  <Music className="h-3 w-3" aria-hidden="true" />
+                  <span>Dance</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-gf-close-dance"
+                  onClick={handleGfCloseDance}
+                  className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border border-[#7de0cf] bg-[#1f6b64] px-2.5 text-[11px] font-bold text-[#e8fffb] shadow transition-transform hover:scale-105 active:scale-95"
+                >
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>{eligibility.nearGirlfriend.coupleDancing ? 'Hold Close' : 'Close Dance'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-gf-kiss"
+                  onClick={handleGfKiss}
+                  className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border border-[#ffb3d1] bg-[#c9386b] px-2.5 text-[11px] font-bold text-white shadow transition-transform hover:scale-105 active:scale-95"
+                >
+                  <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
+                  <span>Kiss</span>
+                </button>
+                {(eligibility.nearGirlfriend.coupleDancing ||
+                  Boolean(eligibility.nearGirlfriend.kissingPlayerId)) && (
+                  <button
+                    type="button"
+                    data-testid="btn-gf-dismiss"
+                    onClick={handleGfDismiss}
+                    aria-label="Stop couple dance"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#a86a88]/70 bg-[#4a1e38] text-[#f5d5e6] transition-colors hover:border-white"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
 
           {isInGame &&
             !showTouchControls &&

@@ -1379,9 +1379,11 @@ export class RoomManager {
     if (!res.ok) return res;
 
     room.balloons.markKeyConsumed();
+    room.staff.celebrateCakeCut('unlock', now);
     room.interaction.markCooldown(player.id, 'cake_unlock', now);
     room.interaction.recordEventId(eventId);
     room.dirty = true;
+    this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
 
     const event: CakeUnlockedEvent = {
       roomCode: room.code,
@@ -1423,9 +1425,11 @@ export class RoomManager {
     const res = room.cake.cut(player, now);
     if (!res.ok) return res;
 
+    room.staff.celebrateCakeCut('cut', now);
     room.interaction.markCooldown(player.id, 'cake_cut', now);
     room.interaction.recordEventId(eventId);
     room.dirty = true;
+    this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
 
     const event: CakeCutEvent = {
       roomCode: room.code,
@@ -2447,6 +2451,70 @@ export class RoomManager {
       this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
       this.pushImmediateSnapshot(room, now);
       return { ok: true, data: { action } };
+    }
+
+    if (action === 'gf_dance' || action === 'gf_close_dance' || action === 'gf_kiss' || action === 'gf_dismiss') {
+      if (player.role !== 'birthday_boy') {
+        return {
+          ok: false,
+          error: { code: 'UNAUTHORIZED_ROLE', message: "Maya is the Birthday Boy's girlfriend! 💕" },
+        };
+      }
+      const gf = room.staff.getGirlfriend();
+      if (!gf) {
+        return { ok: false, error: { code: 'NOT_FOUND', message: 'Maya is not here right now.' } };
+      }
+      if (action === 'gf_dismiss') {
+        room.staff.gfDismiss(player.id, now);
+        room.interaction.recordEventId(eventId);
+        room.dirty = true;
+        this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+        this.pushImmediateSnapshot(room, now);
+        return { ok: true, data: { action, dancerId: gf.id, dancerName: gf.name } };
+      }
+      if (!isWithinRange(player.position, gf.position, 175)) {
+        return {
+          ok: false,
+          error: { code: 'OUT_OF_RANGE', message: 'Come closer to Maya!' },
+        };
+      }
+      const res =
+        action === 'gf_dance'
+          ? room.staff.gfDance(player, now)
+          : action === 'gf_close_dance'
+            ? room.staff.gfCloseDance(player, now)
+            : room.staff.gfKiss(player, now);
+      if (!res) {
+        return { ok: false, error: { code: 'NOT_FOUND', message: 'Maya is not here right now.' } };
+      }
+      room.interaction.markCooldown(player.id, `staff_${action}`, now);
+      room.interaction.recordEventId(eventId);
+      room.dirty = true;
+      this.options.onStaffState?.(room.code, room.staff.getSnapshot(now));
+      this.options.onEvent?.(room.code, {
+        type: 'staff:updated',
+        roomCode: room.code,
+        action,
+        playerId: player.id,
+        playerName: player.name,
+        detail: res.name,
+        timestamp: now,
+      });
+      this.pushImmediateSnapshot(room, now);
+      return {
+        ok: true,
+        data: {
+          action,
+          dancerId: gf.id,
+          dancerName: res.name,
+          message:
+            action === 'gf_dance'
+              ? `Dancing with ${res.name}! ♪`
+              : action === 'gf_close_dance'
+                ? `Holding ${res.name} close! 💕`
+                : `Sweet kiss with ${res.name}! 💋`,
+        },
+      };
     }
 
     return { ok: false, error: { code: 'INVALID_PAYLOAD', message: 'Unknown staff action.' } };

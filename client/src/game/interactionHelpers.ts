@@ -72,6 +72,7 @@ export interface InteractionEligibility {
   canGiveSnackToDancer: boolean;
   canGiveDrinkToDancer: boolean;
   kissingDancer: StaffNpcState | null;
+  nearGirlfriend: StaffNpcState | null;
   isSmoking: boolean;
   heldThrowKind: CakeProjectileKind;
   nearestBalloon: BalloonPublic | null;
@@ -137,6 +138,7 @@ export function computeInteractionEligibility(
     canGiveSnackToDancer: false,
     canGiveDrinkToDancer: false,
     kissingDancer: null,
+    nearGirlfriend: null,
     isSmoking: false,
     heldThrowKind: 'cake_ball',
     nearestBalloon: null,
@@ -271,6 +273,13 @@ export function computeInteractionEligibility(
   }
   const canGiveSnackToDancer = Boolean(nearDancer && playerHasSnack);
   const canGiveDrinkToDancer = Boolean(nearDancer && playerHasDrinkBottle);
+  let nearGirlfriend: StaffNpcState | null = null;
+  if (isBb) {
+    const gf = snapshot.staff?.npcs.find((n) => n.role === 'girlfriend') ?? null;
+    if (gf && Math.hypot(pos.x - gf.position.x, pos.y - gf.position.y) <= 175) {
+      nearGirlfriend = gf;
+    }
+  }
   const isSmoking = local.statusEffects.some((e) => e.effectType === EFFECT_SMOKING);
   const heldThrowKind: CakeProjectileKind = playerHasFreshCake
     ? 'whole_cake'
@@ -342,6 +351,7 @@ export function computeInteractionEligibility(
     canGiveSnackToDancer,
     canGiveDrinkToDancer,
     kissingDancer,
+    nearGirlfriend,
     isSmoking,
     heldThrowKind,
     nearestBalloon,

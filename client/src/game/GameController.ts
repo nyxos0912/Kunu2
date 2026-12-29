@@ -1245,6 +1245,66 @@ export class GameController {
       case 'dancer_dismiss':
         triggerHaptic('pop');
         break;
+      case 'gf_dance':
+        await this.sendEmote('dance_disco');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 24,
+            ['#ff85b3', '#ffe082', '#ffb3d1', '#ffffff'],
+            16,
+            100,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 46, '♪ Baby!', '#ffb3d1');
+        }
+        this.callbacks.onBannerToast({
+          title: 'Dancing with Maya! 💕',
+          subtitle: 'You two look adorable together!',
+          tone: 'fun',
+        });
+        break;
+      case 'gf_close_dance':
+        this.audio.playSfx('feed');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 26,
+            ['#ff6b9d', '#ffb3d1', '#ffd6a5', '#fff0f6'],
+            22,
+            100,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 50, '💕 Hold Close', '#ff9ec4');
+        }
+        this.callbacks.onBannerToast({
+          title: 'Close dancing with Maya! 💕',
+          subtitle: 'Holding your love close...',
+          tone: 'fun',
+        });
+        break;
+      case 'gf_kiss':
+        this.audio.playSfx('feed');
+        triggerHaptic('pop');
+        if (pos) {
+          this.renderer.spawnBurst(
+            pos.x,
+            pos.y - 28,
+            ['#ff3b7f', '#ff99c2', '#ffd6e7', '#ffe082'],
+            24,
+            125,
+          );
+          this.renderer.spawnImpactText(pos.x, pos.y - 50, '💋 💕', '#ff6b9d');
+        }
+        this.callbacks.onBannerToast({
+          title: 'Sweet kiss with Maya! 💋',
+          subtitle: 'Happy Birthday, love!',
+          tone: 'fun',
+        });
+        break;
+      case 'gf_dismiss':
+        triggerHaptic('pop');
+        break;
     }
   }
 
@@ -1746,6 +1806,12 @@ export class GameController {
           this.callbacks.onEventNotice(
             `${event.playerName} shared a playful kiss with ${event.detail ?? 'a dancer'}! 💋`,
           );
+        } else if (event.action === 'gf_dance') {
+          this.callbacks.onEventNotice(`${event.playerName} danced with his girlfriend Maya! 💕`);
+        } else if (event.action === 'gf_close_dance') {
+          this.callbacks.onEventNotice(`${event.playerName} is slow dancing closely with Maya! 💕`);
+        } else if (event.action === 'gf_kiss') {
+          this.callbacks.onEventNotice(`${event.playerName} kissed his girlfriend Maya! 💋`);
         }
         break;
     }

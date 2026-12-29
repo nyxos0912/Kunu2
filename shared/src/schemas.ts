@@ -440,6 +440,7 @@ export const staffRoleSchema = z.enum([
   'snacks_waitress',
   'dining_waitress',
   'dancer',
+  'girlfriend',
 ]);
 export const staffCarryKindSchema = z.enum(['none', 'drinks_tray', 'snacks_tray', 'dinner_tray']);
 export const dinnerOrderStatusSchema = z.enum(['asking', 'fetching', 'served', 'eating', 'finished']);
@@ -456,6 +457,10 @@ export const staffActionSchema = z.enum([
   'dancer_join',
   'dancer_kiss',
   'dancer_dismiss',
+  'gf_dance',
+  'gf_close_dance',
+  'gf_kiss',
+  'gf_dismiss',
 ]);
 
 export const staffControlPayloadSchema = z.object({
@@ -480,6 +485,7 @@ export const staffNpcStateSchema = z.object({
   kissingPlayerId: z.string().max(64).nullable().optional(),
   kissingUntil: z.number().finite().nullable().optional(),
   coupleDancing: z.boolean().optional(),
+  clappingUntil: z.number().finite().nullable().optional(),
 });
 
 export const dinnerOrderStateSchema = z.object({

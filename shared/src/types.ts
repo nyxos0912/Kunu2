@@ -568,7 +568,7 @@ export interface ToiletFlushedEvent {
 
 // === STAFF NPCs (DJ, WAITRESSES, SNACKS & DINING SERVICE) ===
 
-export type StaffRole = 'dj' | 'drinks_waitress' | 'snacks_waitress' | 'dining_waitress' | 'dancer';
+export type StaffRole = 'dj' | 'drinks_waitress' | 'snacks_waitress' | 'dining_waitress' | 'dancer' | 'girlfriend';
 
 export type StaffCarryKind = 'none' | 'drinks_tray' | 'snacks_tray' | 'dinner_tray';
 
@@ -588,6 +588,7 @@ export interface StaffNpcState {
   kissingPlayerId?: string | null;
   kissingUntil?: number | null;
   coupleDancing?: boolean;
+  clappingUntil?: number | null;
 }
 
 export type DinnerOrderStatus = 'asking' | 'fetching' | 'served' | 'eating' | 'finished';
@@ -618,7 +619,11 @@ export type StaffAction =
   | 'dancer_dance'
   | 'dancer_join'
   | 'dancer_kiss'
-  | 'dancer_dismiss';
+  | 'dancer_dismiss'
+  | 'gf_dance'
+  | 'gf_close_dance'
+  | 'gf_kiss'
+  | 'gf_dismiss';
 
 export interface StaffControlPayload {
   action: StaffAction;

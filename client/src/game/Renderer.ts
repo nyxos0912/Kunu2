@@ -735,7 +735,7 @@ export class Renderer {
       const partnerDancer =
         dynamic?.staff?.npcs.find(
           (n) =>
-            n.role === 'dancer' &&
+            (n.role === 'dancer' || n.role === 'girlfriend') &&
             n.coupleDancing &&
             n.kissingPlayerId === entity.id &&
             (!n.kissingUntil || n.kissingUntil > now),
@@ -822,10 +822,14 @@ export class Renderer {
       for (const npc of dynamic.staff.npcs) {
         // DJ stands behind dj_booth_main (sortY 192) so upper torso & headphones peek cleanly over decks
         const npcSortY = npc.role === 'dj' ? 132 : npc.position.y;
+        const bbEntity =
+          npc.role === 'girlfriend'
+            ? (entities.find((e) => e.role === 'birthday_boy' && e.connectionStatus === 'connected') ?? null)
+            : null;
         const kissEntity =
           npc.kissingPlayerId && (!npc.kissingUntil || npc.kissingUntil > now)
-            ? (entities.find((e) => e.id === npc.kissingPlayerId) ?? null)
-            : null;
+            ? (entities.find((e) => e.id === npc.kissingPlayerId) ?? bbEntity)
+            : bbEntity;
         drawQueue.push({
           sortY: npcSortY,
           draw: (targetCtx) =>
@@ -4146,32 +4150,70 @@ export class Renderer {
     const isWalking = npc.animationState === 'walk';
     const isDj = npc.role === 'dj';
     const isDancer = npc.role === 'dancer';
+    const isGirlfriend = npc.role === 'girlfriend';
+    const isGlam = isDancer || isGirlfriend;
+    const isClapping = Boolean(isGirlfriend && npc.clappingUntil && npc.clappingUntil > now);
+    const isNearBb = Boolean(
+      isGirlfriend &&
+        kissTargetPos &&
+        Math.hypot(px - kissTargetPos.x, py - kissTargetPos.y) <= 135,
+    );
     const isBlowingKiss = Boolean(
-      isDancer && npc.kissingPlayerId && (!npc.kissingUntil || npc.kissingUntil > now),
+      isGlam && npc.kissingPlayerId && (!npc.kissingUntil || npc.kissingUntil > now),
     );
     const isCoupleDancing = Boolean(isBlowingKiss && npc.coupleDancing && kissTargetPos);
     const phaseSeed = npc.id.charCodeAt(npc.id.length - 1) * 1.7;
-    const danceSpeed = isCoupleDancing ? 0.0042 : isBlowingKiss ? 0.017 : djPlaying ? 0.0155 : 0.011;
-    const danceWave = isDancer ? Math.sin(elapsedMs * danceSpeed + phaseSeed) : 0;
+    const danceSpeed = isCoupleDancing
+      ? 0.0042
+      : isBlowingKiss
+        ? 0.017
+        : isGirlfriend
+          ? 0.0085
+          : djPlaying
+            ? 0.0155
+            : 0.011;
+    const danceWave = isDancer
+      ? Math.sin(elapsedMs * danceSpeed + phaseSeed)
+      : isGirlfriend && (isCoupleDancing || isClapping)
+        ? Math.sin(elapsedMs * danceSpeed + phaseSeed)
+        : isGirlfriend
+          ? Math.sin(elapsedMs * 0.005 + phaseSeed) * 0.45
+          : 0;
     const slowDip = isCoupleDancing ? Math.max(0, Math.sin(elapsedMs * 0.0021 + phaseSeed)) : 0;
     const danceBounce = isDancer
       ? isCoupleDancing
         ? slowDip * 0.45
         : Math.abs(Math.sin(elapsedMs * danceSpeed + phaseSeed))
-      : 0;
+      : isGirlfriend
+        ? isCoupleDancing
+          ? slowDip * 0.45
+          : isClapping
+            ? Math.abs(Math.sin(elapsedMs * 0.016)) * 0.65
+            : Math.abs(Math.sin(elapsedMs * 0.005 + phaseSeed)) * 0.25
+        : 0;
     const step = isWalking ? Math.sin(elapsedMs * 0.016 + px * 0.04) : 0;
     const swayX = isDancer
       ? Math.round(danceWave * (isCoupleDancing ? 3.2 : isWalking ? 2.5 : 5.5))
-      : 0;
+      : isGirlfriend
+        ? Math.round(danceWave * (isCoupleDancing ? 3.2 : isWalking ? 1.2 : 1.8))
+        : 0;
     const bounce = isDj && djPlaying
       ? Math.abs(Math.sin(elapsedMs * 0.011)) * -3
       : isDancer
         ? isCoupleDancing
           ? -slowDip * 2.2
           : danceBounce * (isWalking ? -3.2 : -4.8)
-        : isWalking
-          ? Math.abs(step) * -2.2
-          : Math.sin(elapsedMs * 0.004 + (npc.id.length * 1.3)) * 0.7;
+        : isGirlfriend
+          ? isCoupleDancing
+            ? -slowDip * 2.2
+            : isClapping
+              ? -danceBounce * 4.2
+              : isWalking
+                ? Math.abs(step) * -2.2
+                : Math.sin(elapsedMs * 0.0042 + phaseSeed) * 0.9
+          : isWalking
+            ? Math.abs(step) * -2.2
+            : Math.sin(elapsedMs * 0.004 + (npc.id.length * 1.3)) * 0.7;
     const drawX = px + swayX;
     const bodyY = Math.round(py + bounce);
     const leanDir = isCoupleDancing && kissTargetPos ? (kissTargetPos.x >= px ? 1 : -1) : 0;
@@ -4191,24 +4233,30 @@ export class Renderer {
         ctx.beginPath();
         ctx.ellipse(midX, midY, 36, 17, 0, 0, Math.PI * 2);
         ctx.fill();
-      } else if (isDancer) {
-        const ringColor = isBlowingKiss
-          ? 'rgba(255, 70, 145, '
-          : npc.id === 'npc_dancer_1'
-            ? 'rgba(255, 77, 125, '
-            : npc.id === 'npc_dancer_2'
-              ? 'rgba(232, 93, 255, '
-              : npc.id === 'npc_dancer_3'
-                ? 'rgba(69, 227, 216, '
-                : 'rgba(82, 230, 152, ';
-        const ringAlpha = isBlowingKiss ? 0.38 + danceBounce * 0.28 : 0.24 + danceBounce * 0.26;
+      } else if (isGlam) {
+        const ringColor = isGirlfriend
+          ? 'rgba(255, 72, 130, '
+          : isBlowingKiss
+            ? 'rgba(255, 70, 145, '
+            : npc.id === 'npc_dancer_1'
+              ? 'rgba(255, 77, 125, '
+              : npc.id === 'npc_dancer_2'
+                ? 'rgba(232, 93, 255, '
+                : npc.id === 'npc_dancer_3'
+                  ? 'rgba(69, 227, 216, '
+                  : 'rgba(82, 230, 152, ';
+        const ringAlpha = isGirlfriend
+          ? 0.34 + danceBounce * 0.24
+          : isBlowingKiss
+            ? 0.38 + danceBounce * 0.28
+            : 0.24 + danceBounce * 0.26;
         ctx.fillStyle = `${ringColor}${ringAlpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(
           drawX,
           py + 2,
-          (isBlowingKiss ? 22 : 17) + danceBounce * 4,
-          (isBlowingKiss ? 9 : 7) + danceBounce * 1.5,
+          (isGirlfriend || isBlowingKiss ? 21 : 17) + danceBounce * 3.5,
+          (isGirlfriend || isBlowingKiss ? 9 : 7) + danceBounce * 1.5,
           0,
           0,
           Math.PI * 2,
@@ -4222,8 +4270,9 @@ export class Renderer {
     }
 
     // Distinct styling palette per NPC
-    const dancerStyle =
-      npc.id === 'npc_dancer_1'
+    const dancerStyle = isGirlfriend
+      ? { skin: '#f2c5a2', hair: '#1d1114', outfit: '#a81139', trim: '#ffd68a', sparkle: '#ff8fb8' } // Maya · GF: Glamorous Crimson & Rose-Gold
+      : npc.id === 'npc_dancer_1'
         ? { skin: '#f0c4a0', hair: '#3b1e16', outfit: '#c92a54', trim: '#ffd166', sparkle: '#ffe082' } // Bella: Ruby & Gold
         : npc.id === 'npc_dancer_2'
           ? { skin: '#e2ae86', hair: '#181216', outfit: '#b8259f', trim: '#ff9de2', sparkle: '#ffb3f0' } // Kiara: Electric Magenta
@@ -4231,7 +4280,7 @@ export class Renderer {
             ? { skin: '#f5cfb2', hair: '#c99446', outfit: '#157fa8', trim: '#7df9ff', sparkle: '#b8ffff' } // Elena: Sapphire & Cyan
             : { skin: '#d9a47d', hair: '#1c1518', outfit: '#1d8a5e', trim: '#ffe66d', sparkle: '#a8ffcb' }; // Rhea: Emerald & Gold
 
-    const skin = isDancer
+    const skin = isGlam
       ? dancerStyle.skin
       : isDj
         ? '#d6a47e'
@@ -4240,7 +4289,7 @@ export class Renderer {
           : npc.role === 'snacks_waitress'
             ? '#dfb08a'
             : '#e6b891';
-    const hair = isDancer
+    const hair = isGlam
       ? dancerStyle.hair
       : isDj
         ? '#1f191a'
@@ -4249,7 +4298,7 @@ export class Renderer {
           : npc.role === 'snacks_waitress'
             ? '#1c1518'
             : '#3a221c';
-    const outfit = isDancer
+    const outfit = isGlam
       ? dancerStyle.outfit
       : isDj
         ? '#1f2433'
@@ -4258,7 +4307,7 @@ export class Renderer {
           : npc.role === 'snacks_waitress'
             ? '#2f6d58'
             : '#5c2f6e';
-    const trim = isDancer
+    const trim = isGlam
       ? dancerStyle.trim
       : isDj
         ? '#45e3d8'
@@ -4268,38 +4317,45 @@ export class Renderer {
             ? '#ffd166'
             : '#f5c878';
 
-    // Subtle twirl tilt for dancers
-    if (isDancer) {
+    // Subtle twirl tilt for dancers (gentle sway for Maya)
+    if (isDancer || (isGirlfriend && isCoupleDancing)) {
       ctx.translate(drawX, bodyY - 14);
-      ctx.rotate(danceWave * 0.13);
+      ctx.rotate(danceWave * (isCoupleDancing ? 0.08 : 0.13));
       ctx.translate(-drawX, -(bodyY - 14));
     }
 
     // Legs / shoes (hidden for DJ behind decks)
     if (!isDj) {
-      const legL = Math.round((isDancer ? danceWave * 3 : step * 2.5));
-      const legR = Math.round((isDancer ? -danceWave * 3 : -step * 2.5));
-      ctx.fillStyle = isDancer ? skin : '#241813';
+      const legL = Math.round(isDancer ? danceWave * 3 : step * 2.5);
+      const legR = Math.round(isDancer ? -danceWave * 3 : -step * 2.5);
+      ctx.fillStyle = isGlam ? skin : '#241813';
       ctx.fillRect(drawX - 5, bodyY - 9 + legL, 3, 7);
       ctx.fillRect(drawX + 2, bodyY - 9 + legR, 3, 7);
-      // Little heeled party shoes for dancers
-      ctx.fillStyle = isDancer ? trim : '#241813';
+      // Sparkling heeled party shoes for dancers & Maya
+      ctx.fillStyle = isGlam ? trim : '#241813';
       ctx.fillRect(drawX - 5, bodyY - 2 + legL, 4, 3);
       ctx.fillRect(drawX + 1, bodyY - 2 + legR, 4, 3);
     }
 
     // Torso / dress / jacket with crisp dark outline
-    if (isDancer) {
-      // Glamorous fitted bodice + shimmering flared mini party skirt!
+    if (isGlam) {
+      // Glamorous fitted off-shoulder bodice + shimmering flared mini cocktail dress!
       const skirtFlare = Math.round(danceBounce * 2.5);
       ctx.fillStyle = '#1b110d';
       ctx.fillRect(drawX - 6, bodyY - 24, 12, 10);
       ctx.fillStyle = outfit;
       ctx.fillRect(drawX - 5, bodyY - 23, 10, 8);
-      // Bare shoulders & collar glint
+      // Bare shoulders, delicate neckline & rose-gold glint
       ctx.fillStyle = skin;
-      ctx.fillRect(drawX - 5, bodyY - 23, 2, 2);
-      ctx.fillRect(drawX + 3, bodyY - 23, 2, 2);
+      ctx.fillRect(drawX - 5, bodyY - 23, 3, 2);
+      ctx.fillRect(drawX + 2, bodyY - 23, 3, 2);
+      if (isGirlfriend) {
+        // Glamorous sweetheart neckline & shimmering rose-gold necklace glint
+        ctx.fillStyle = skin;
+        ctx.fillRect(drawX - 2, bodyY - 22, 4, 2);
+        ctx.fillStyle = trim;
+        ctx.fillRect(drawX - 2, bodyY - 23, 4, 1);
+      }
       ctx.fillStyle = trim;
       ctx.fillRect(drawX - 4, bodyY - 17, 8, 2); // sparkling belt
       // Flared twirling skirt
@@ -4337,9 +4393,22 @@ export class Renderer {
           ctx.fillStyle = '#e6b891';
           ctx.fillRect(drawX + 3, bodyY - 16, 3, 3);
         }
+      } else if (isClapping) {
+        // Excited cake-cutting clapping animation!
+        const clapGap = Math.round(Math.abs(Math.sin(elapsedMs * 0.022)) * 5);
+        ctx.fillStyle = skin;
+        ctx.fillRect(drawX - 6 - clapGap, bodyY - 25, 3, 6);
+        ctx.fillRect(drawX + 3 + clapGap, bodyY - 25, 3, 6);
+        ctx.fillStyle = trim;
+        ctx.fillRect(drawX - 6 - clapGap, bodyY - 22, 3, 1);
+        ctx.fillRect(drawX + 3 + clapGap, bodyY - 22, 3, 1);
+        if (clapGap <= 1) {
+          ctx.fillStyle = '#fff5d6';
+          ctx.fillRect(drawX - 1, bodyY - 27, 2, 2);
+        }
       } else {
-        const armL = Math.round(Math.sin(elapsedMs * danceSpeed + phaseSeed) * 6);
-        const armR = Math.round(Math.sin(elapsedMs * danceSpeed + phaseSeed + Math.PI) * 6);
+        const armL = Math.round(Math.sin(elapsedMs * danceSpeed + phaseSeed) * (isDancer ? 6 : 2));
+        const armR = Math.round(Math.sin(elapsedMs * danceSpeed + phaseSeed + Math.PI) * (isDancer ? 6 : 2));
         ctx.fillStyle = skin;
         ctx.fillRect(drawX - 10, bodyY - 24 + armL, 3, 8);
         ctx.fillRect(drawX + 7, bodyY - 24 + armR, 3, 8);
@@ -4372,7 +4441,7 @@ export class Renderer {
       ctx.fillStyle = skin;
       ctx.fillRect(drawX - 11, Math.round(bodyY - 12 + armWave), 4, 3);
       ctx.fillRect(drawX + 7, Math.round(bodyY - 12 - armWave), 4, 3);
-    } else if (!isDancer) {
+    } else if (!isGlam) {
       // Crisp white waitress apron + bow tie
       ctx.fillStyle = '#fff9f2';
       ctx.fillRect(drawX - 5, bodyY - 18, 10, 10);
@@ -4427,13 +4496,13 @@ export class Renderer {
       ctx.fillStyle = '#e0fffe';
       ctx.fillRect(drawX - 9, headY + 4, 1, 2);
       ctx.fillRect(drawX + 8, headY + 4, 1, 2);
-    } else if (isDancer) {
-      // Long flowing glamorous party hair swaying with the beat!
+    } else if (isGlam) {
+      // Long flowing glamorous hair swaying gracefully!
       const hairSway = Math.round(-danceWave * 2);
       ctx.fillRect(drawX - 8, headY + 1, 3, 14);
       ctx.fillRect(drawX + 5, headY + 1, 3, 14);
-      ctx.fillRect(drawX - 9 + hairSway, headY + 10, 3, 8);
-      ctx.fillRect(drawX + 6 + hairSway, headY + 10, 3, 8);
+      ctx.fillRect(drawX - 9 + hairSway, headY + 10, 3, 9);
+      ctx.fillRect(drawX + 6 + hairSway, headY + 10, 3, 9);
       if (npc.facing === 'up') {
         ctx.fillRect(drawX - 6, headY + 2, 12, 14);
       } else if (isCoupleDancing) {
@@ -4446,6 +4515,19 @@ export class Renderer {
         ctx.fillRect(drawX + 2, headY + 7, 3, 2);
         ctx.fillStyle = '#e6396b';
         ctx.fillRect(drawX - 1, headY + 9, 3, 1);
+      } else if (isGirlfriend && isNearBb) {
+        // Adoring loving gaze & rosy blush looking warmly toward the Birthday Boy
+        ctx.fillStyle = '#e6396b';
+        ctx.fillRect(drawX - 4, headY + 4, 2, 2);
+        ctx.fillRect(drawX + 2, headY + 4, 2, 2);
+        ctx.fillStyle = '#fff0f6';
+        ctx.fillRect(drawX - 4, headY + 4, 1, 1);
+        ctx.fillRect(drawX + 2, headY + 4, 1, 1);
+        ctx.fillStyle = 'rgba(255, 95, 145, 0.78)';
+        ctx.fillRect(drawX - 5, headY + 7, 3, 2);
+        ctx.fillRect(drawX + 2, headY + 7, 3, 2);
+        ctx.fillStyle = '#e6396b';
+        ctx.fillRect(drawX - 2, headY + 8, 4, 2);
       } else {
         // Sparkling eyes, eyelashes, rosy blush & bright glossy smile
         ctx.fillStyle = '#241813';
@@ -4460,10 +4542,10 @@ export class Renderer {
         ctx.fillStyle = '#e6396b';
         ctx.fillRect(drawX - 2, headY + 8, 4, 2);
       }
-      // Sparkling hair clip / mini tiara glint
-      ctx.fillStyle = trim;
+      // Sparkling hair clip / rose accent (crimson rose for Maya!)
+      ctx.fillStyle = isGirlfriend ? '#ff3b7f' : trim;
       ctx.fillRect(drawX + 3, headY - 2, 4, 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = isGirlfriend ? '#ffd68a' : '#ffffff';
       ctx.fillRect(drawX + 4, headY - 2, 1, 1);
     } else {
       // Waitress hair sides & neat bun / ponytail
@@ -4553,8 +4635,8 @@ export class Renderer {
         targetCtx.globalAlpha = 1;
       }
 
-      // Floating sparkles, hearts & notes around roaming dancing girls!
-      if (isDancer) {
+      // Floating sparkles, hearts, kisses & clapping cheer around dancers & Maya!
+      if (isGlam) {
         if (isCoupleDancing && kissTargetPos) {
           // Soft dreamy drifting hearts & roses above the close-embracing couple!
           const loveGlyphs = ['💕', '🌹', '✨', '💋'];
@@ -4569,8 +4651,21 @@ export class Renderer {
             targetCtx.fillText(loveGlyphs[i % loveGlyphs.length], lx, ly);
           }
           targetCtx.globalAlpha = 1;
+        } else if (isClapping) {
+          // Celebratory cake-cutting clapping bursts!
+          const clapGlyphs = ['👏', '🎉', '💕', '✨'];
+          for (let i = 0; i < 4; i++) {
+            const cp = (elapsedMs * 0.0014 + i * 0.25 + phaseSeed) % 1;
+            const cx = drawX + Math.sin(cp * 5 + i * 2) * 18;
+            const cy = headY - 4 - cp * 28;
+            targetCtx.globalAlpha = Math.max(0.25, Math.sin(cp * Math.PI));
+            targetCtx.font = '12px system-ui, sans-serif';
+            targetCtx.textAlign = 'center';
+            targetCtx.fillText(clapGlyphs[i % clapGlyphs.length], cx, cy);
+          }
+          targetCtx.globalAlpha = 1;
         } else if (isBlowingKiss) {
-          // Animated kisses & hearts flying from the dancer straight toward the charmed player!
+          // Animated kisses & hearts flying from her straight toward the player!
           const kissGlyphs = ['💋', '😘', '💕'];
           const startX = drawX;
           const startY = headY + 4;
@@ -4585,6 +4680,19 @@ export class Renderer {
             targetCtx.font = kp > 0.5 ? '13px system-ui, sans-serif' : '11px system-ui, sans-serif';
             targetCtx.textAlign = 'center';
             targetCtx.fillText(kissGlyphs[i % kissGlyphs.length], kx, ky);
+          }
+          targetCtx.globalAlpha = 1;
+        } else if (isGirlfriend && isNearBb && kissTargetPos) {
+          // Soft affectionate hearts drifting between Maya and her Birthday Boy!
+          const gfGlyphs = ['💕', '✨', '❤️'];
+          for (let i = 0; i < 2; i++) {
+            const gp = (elapsedMs * 0.00095 + i * 0.5 + phaseSeed) % 1;
+            const gx = drawX + (kissTargetPos.x - drawX) * (gp * 0.55) + Math.sin(gp * 5 + i) * 5;
+            const gy = headY - 4 - gp * 22;
+            targetCtx.globalAlpha = Math.max(0.2, Math.sin(gp * Math.PI));
+            targetCtx.font = '10px system-ui, sans-serif';
+            targetCtx.textAlign = 'center';
+            targetCtx.fillText(gfGlyphs[i % gfGlyphs.length], gx, gy);
           }
           targetCtx.globalAlpha = 1;
         } else {
